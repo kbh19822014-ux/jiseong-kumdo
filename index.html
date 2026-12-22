@@ -575,7 +575,7 @@
 
     <form class="inquiry-form reveal" id="inquiryForm" style="--d:.08s" novalidate>
       <h3>체험 · 입관 문의 남기기</h3>
-      <p class="form-note">시안용 폼입니다. 실제 전송 대신 입력 내용을 확인 화면에 보여 드립니다.</p>
+      <p class="form-note">문의 내용을 남겨 주시면 확인 후 도장에서 연락드립니다.</p>
       <div class="field-row">
         <label class="field">
           <span>보호자 성함</span>
@@ -599,7 +599,7 @@
         <span>문의 내용 <em>선택</em></span>
         <textarea name="message" rows="3" placeholder="궁금하신 점이나 체험 희망 시간을 적어 주세요."></textarea>
       </label>
-      <button type="submit" class="btn btn-gold btn-lg btn-block">문의 내용 확인</button>
+      <button type="submit" class="btn btn-gold btn-lg btn-block" id="inquirySubmit">문의 접수하기</button>
       <div class="form-result" id="formResult" role="status" aria-live="polite" hidden></div>
     </form>
   </div>
@@ -631,10 +631,11 @@
   </div>
   <div class="container footer-bottom">
     <span>© 2026 진성검도관 珍聖館. All rights reserved.</span>
-    <span>홈페이지 · 학부모 웹앱 디자인 시안</span>
+    <span>홈페이지 · 학부모 웹앱</span>
   </div>
 </footer>
 
+<script src="js/config.js"></script>
 <script src="js/site.js"></script>
 </body>
 </html>

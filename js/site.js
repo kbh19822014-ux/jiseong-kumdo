@@ -1,4 +1,4 @@
-/* 진성검도관 홈페이지 — 헤더 · 모바일 메뉴 · 스크롤 등장 · 문의 폼(시안) */
+/* 진성검도관 홈페이지 — 헤더 · 모바일 메뉴 · 스크롤 등장 · 문의 폼(Supabase inquiries 저장) */
 (function () {
   'use strict';
 
@@ -58,7 +58,7 @@
     reveals.forEach(function (el) { el.classList.add('in'); });
   }
 
-  /* ----- 체험·입관 문의 폼 (시안: 실제 전송 없음) ----- */
+  /* ----- 체험·입관 문의 폼 → Supabase inquiries 저장 ----- */
   var form = document.getElementById('inquiryForm');
   var result = document.getElementById('formResult');
   if (form) {
@@ -76,14 +76,56 @@
         result.hidden = false;
         return;
       }
-      result.className = 'form-result';
-      result.innerHTML =
-        '<strong>문의 내용을 확인했습니다. (시안용 · 실제 전송 안 됨)</strong>' +
-        escapeHtml(name) + ' 님 · ' + escapeHtml(phone) + ' · ' + escapeHtml(who) +
-        (message ? '<br>“' + escapeHtml(message) + '”' : '') +
-        '<br>실제 서비스에서는 이 내용이 도장으로 접수되며, 지금은 <a href="tel:0624470606" style="font-weight:800;text-decoration:underline">062-447-0606</a>으로 전화 주세요.';
-      result.hidden = false;
-      result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (phone.replace(/\D/g, '').length < 9) {
+        result.className = 'form-result is-error';
+        result.innerHTML = '<strong>연락처를 확인해 주세요.</strong>전화번호를 정확히 적어 주세요.';
+        result.hidden = false;
+        return;
+      }
+
+      var btn = document.getElementById('inquirySubmit');
+      if (btn) { btn.disabled = true; btn.textContent = '접수 중…'; }
+      result.hidden = true;
+
+      submitInquiry({ name: name, phone: phone, who: who, message: message }).then(function () {
+        result.className = 'form-result';
+        result.innerHTML =
+          '<strong>문의가 접수되었습니다.</strong>' +
+          escapeHtml(name) + ' 님 · ' + escapeHtml(phone) +
+          '<br>확인 후 도장에서 연락드립니다. 급한 문의는 <a href="tel:0624470606" style="font-weight:800;text-decoration:underline">062-447-0606</a>으로 전화 주세요.';
+        result.hidden = false;
+        form.reset();
+        result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }).catch(function () {
+        result.className = 'form-result is-error';
+        result.innerHTML =
+          '<strong>접수에 실패했습니다.</strong>잠시 후 다시 시도하시거나 <a href="tel:0624470606" style="font-weight:800;text-decoration:underline">062-447-0606</a>으로 전화 주세요.';
+        result.hidden = false;
+      }).then(function () {
+        if (btn) { btn.disabled = false; btn.textContent = '문의 접수하기'; }
+      });
+    });
+  }
+
+  function submitInquiry(row) {
+    var cfg = window.JINSEONG_SUPABASE || {};
+    if (!cfg.url || !cfg.anonKey || cfg.anonKey.indexOf('__') === 0) {
+      return Promise.reject(new Error('Supabase 설정 없음'));
+    }
+    return fetch(cfg.url + '/rest/v1/inquiries', {
+      method: 'POST',
+      headers: {
+        'apikey': cfg.anonKey,
+        'Authorization': 'Bearer ' + cfg.anonKey,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify(row)
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) { throw new Error(t || ('HTTP ' + res.status)); });
+      }
+      return true;
     });
   }
 

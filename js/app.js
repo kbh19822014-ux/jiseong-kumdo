@@ -1,8 +1,22 @@
 /* =========================================================
-   진성검도관 학부모 웹앱 — 시안 (등·하원 · 일정 · 수련앨범 · 공지 · 사범님 모드)
+   진성검도관 학부모 웹앱 (등·하원 · 일정 · 수련앨범 · 공지 · 미션·장비 · 사범님 모드)
+   Supabase 실서버 연동: 로그인 전에는 체험 모드, 카카오 로그인 후 실데이터
    ========================================================= */
 (function () {
   'use strict';
+
+  /* =============== Supabase (공개 URL + anon/publishable 키만) =============== */
+  var SB_CFG = window.JINSEONG_SUPABASE || {};
+  var sb = (window.supabase && window.supabase.createClient && SB_CFG.url && SB_CFG.anonKey && SB_CFG.anonKey.indexOf('__') !== 0)
+    ? window.supabase.createClient(SB_CFG.url, SB_CFG.anonKey)
+    : null;
+  var LIVE = { notices: false, album: false };
+  var authSession = null;
+  var myChildren = [];       // 로그인한 학부모와 연결된 students 행
+  var realMode = false;      // true → state/KIDS 가 DB 자녀 데이터로 채워짐
+  var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
+  var realtimeChannel = null;
+  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [] };
 
   /* =============== 공통 유틸 =============== */
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -263,6 +277,7 @@
     return base;
   }
   function saveState() {
+    if (realMode) return; // 실서버 모드에서는 DB(RPC)가 저장소
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
@@ -278,10 +293,10 @@
   /* =============== 급수/단수 · 레벨 · 장비 도우미 =============== */
   function rankOf(kidId) { return state.ranks[kidId] || '무급'; }
   function rankClass(r) { return r === '무급' ? 'is-none' : /단$/.test(r) ? 'is-dan' : 'is-kyu'; }
-  function badgeHTML(kidId, extra) {
-    var r = rankOf(kidId);
+  function rankBadgeHTML(r, extra) {
     return '<span class="grade-badge ' + rankClass(r) + (extra ? ' ' + extra : '') + '">' + esc(r) + '</span>';
   }
+  function badgeHTML(kidId, extra) { return rankBadgeHTML(rankOf(kidId), extra); }
   function levelName(n) { return LEVEL_NAMES[Math.min(Math.max(n, 1), LEVEL_NAMES.length) - 1] || '명인'; }
   function withRo(word) {
     var c = word.charCodeAt(word.length - 1);
@@ -327,8 +342,11 @@
     var sel = $('#upKid');
     if (!sel) return;
     var cur = sel.value;
-    sel.innerHTML = '<option value="">전체 / 반 전체</option>' + KID_ORDER.map(function (id) {
-      return '<option value="' + id + '">[' + esc(rankOf(id)) + '] ' + KIDS[id].name + '</option>';
+    var list = (sb && ADMIN.unlocked && ADMIN.roster.length)
+      ? ADMIN.roster.map(function (s) { return { id: s.id, name: s.name, rank: s.rank }; })
+      : KID_ORDER.map(function (id) { return { id: id, name: KIDS[id].name, rank: rankOf(id) }; });
+    sel.innerHTML = '<option value="">전체 / 반 전체</option>' + list.map(function (k) {
+      return '<option value="' + k.id + '">[' + esc(k.rank) + '] ' + esc(k.name) + '</option>';
     }).join('');
     sel.value = cur || '';
   }
@@ -466,8 +484,26 @@
   }
 
   function thumbInner(item) {
+    if (item.imageUrl) {
+      if (item.type === 'video' && /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(item.imageUrl)) {
+        return '<video class="scene" src="' + esc(item.imageUrl) + '" muted playsinline preload="metadata"></video>';
+      }
+      return '<img class="scene" src="' + esc(item.imageUrl) + '" alt="">';
+    }
+    if (item.videoUrl) {
+      var yid = youtubeId(item.videoUrl);
+      if (yid) return '<img class="scene" src="https://img.youtube.com/vi/' + yid + '/hqdefault.jpg" alt="">';
+    }
     if (item.imageData) return '<img class="scene" src="' + esc(item.imageData) + '" alt="">';
     return sceneSVG(item.scene || 'upload', item.cls);
+  }
+  function youtubeId(url) {
+    var m = String(url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{11})/);
+    return m ? m[1] : null;
+  }
+  function youtubeEmbed(url) {
+    var id = youtubeId(url);
+    return id ? 'https://www.youtube.com/embed/' + id + '?rel=0&playsinline=1' : null;
   }
 
   /* =============== 탭 전환 =============== */
@@ -616,7 +652,13 @@
       var isPast = dt < now;
       var isHoliday = (m === 12 && d === 25);
       var st;
-      if (isToday) {
+      if (realMode) {
+        var lg = (dbAttendance[state.activeKid] || {})[y + '-' + pad(m) + '-' + pad(d)];
+        if (lg) st = lg.status === 'absent' ? 'absent' : 'present';
+        else if (isToday) st = att.status === 'none' ? 'upcoming' : 'present';
+        else if (isHoliday || dow === 0) st = 'off';
+        else st = isPast ? '' : 'upcoming';
+      } else if (isToday) {
         st = att.status === 'none' ? 'upcoming' : 'present';
       } else if (isPast) {
         if (isHoliday || dow === 0) st = 'off';
@@ -679,6 +721,15 @@
       if (att.status === 'in') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · 수련 중';
       else if (att.status === 'out') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · ' + att.outTime + ' 하원';
       else text = '<b>오늘</b> · 아직 등원 전 (' + kid.classTime + ' 수업)';
+    } else if (realMode) {
+      var lg = (dbAttendance[state.activeKid] || {})[isoDate(now).slice(0, 8) + pad(day)];
+      if (lg) {
+        if (lg.status === 'absent') text = '<b>결석</b> · 사범님 확인 완료';
+        else text = '<b>출석</b>' + (lg.inTime ? ' · ' + lg.inTime + ' 등원' : '') + (lg.outTime ? ' · ' + lg.outTime + ' 하원' : '');
+      } else if (isHoliday) text = '<b>휴관</b> · 성탄절';
+      else if (dow === 0) text = '<b>휴관</b> · 일요일';
+      else if (d < now) text = '<b>기록 없음</b> · 출석 기록이 없습니다';
+      else text = '<b>수련 예정일</b> · ' + kid.clsName + ' ' + kid.classTime;
     } else if (d < now) {
       if (isHoliday) text = '<b>휴관</b> · 성탄절';
       else if (dow === 0) text = '<b>휴관</b> · 일요일';
@@ -859,6 +910,19 @@
       return a.date < b.date ? 1 : -1;
     });
   }
+  function updateAlbumFilterOptions() {
+    var sel = $('#albumDateFilter');
+    if (!sel) return;
+    var months = [];
+    allAlbum().forEach(function (it) { var k = String(it.date || '').slice(0, 7); if (k && months.indexOf(k) < 0) months.push(k); });
+    months.sort().reverse();
+    var cur = ui.albumDate;
+    sel.innerHTML = '<option value="all">전체 기간</option>' + months.map(function (k) {
+      return '<option value="' + k + '">' + k.slice(0, 4) + '년 ' + Number(k.slice(5, 7)) + '월</option>';
+    }).join('');
+    if (cur !== 'all' && months.indexOf(cur) < 0) { ui.albumDate = 'all'; cur = 'all'; }
+    sel.value = cur;
+  }
   function renderAlbum() {
     var items = allAlbum();
     var chips = $('#albumClassChips');
@@ -873,6 +937,7 @@
       });
     });
     $('#albumDateFilter').value = ui.albumDate;
+    updateAlbumFilterOptions();
 
     var filtered = items.filter(function (it) {
       var okCls = ui.albumCls === 'all' || it.cls === ui.albumCls;
@@ -930,16 +995,25 @@
     var isVideo = it.type === 'video';
     media.className = 'modal-media' + (isVideo ? ' is-video' : '');
     var thumbs = thumbInner(it);
+    var embed = isVideo ? youtubeEmbed(it.videoUrl) : null;
+    var directVideo = isVideo && !embed && it.imageUrl && /\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(it.imageUrl);
     // modalMedia는 aspect 16/10 이므로 viewBox 보정은 CSS object-fit 으로 처리
-    var html = thumbs + '<div class="thumb-shade"></div>';
-    if (isVideo) {
-      html += '<button type="button" class="play-btn" id="modalPlayBtn" aria-label="영상 재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>' +
-        '<span class="p-state">시연 영상 재생 중 · 실제 영상 파일 대신 미리보기입니다</span>' +
-        '<div class="player-ui">' +
+    var html;
+    if (embed) {
+      html = '<iframe class="yt-frame" src="' + embed + '" title="' + esc(it.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
+    } else if (directVideo) {
+      html = '<video class="scene" src="' + esc(it.imageUrl) + '" controls playsinline></video>';
+    } else {
+      html = thumbs + '<div class="thumb-shade"></div>';
+      if (isVideo) {
+        html += '<button type="button" class="play-btn" id="modalPlayBtn" aria-label="영상 재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>' +
+          '<span class="p-state">시연 영상 재생 중 · 실제 영상 파일 대신 미리보기입니다</span>' +
+          '<div class="player-ui">' +
           '<button type="button" class="p-btn" id="modalPlayerBtn" aria-label="재생/일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>' +
           '<span class="p-track"><span class="p-fill" id="modalFill"></span></span>' +
           '<span class="p-time" id="modalTime">0:00 / ' + esc(it.duration || '0:20') + '</span>' +
-        '</div>';
+          '</div>';
+      }
     }
     media.innerHTML = html;
 
@@ -954,7 +1028,7 @@
     $('#albumModal').hidden = false;
     document.body.style.overflow = 'hidden';
 
-    if (isVideo) {
+    if (isVideo && !embed && !directVideo) {
       $('#modalPlayBtn').addEventListener('click', function () { playModal(); });
       $('#modalPlayerBtn').addEventListener('click', function () { toggleModalPlay(); });
     }
@@ -1022,17 +1096,25 @@
     var y = now.getFullYear(), m = now.getMonth() + 1;
     var days = new Date(y, m, 0).getDate();
     var presentDays = [];
-    for (var d = 1; d <= days; d++) {
-      var dt = new Date(y, m - 1, d);
-      var dow = dt.getDay();
-      var holiday = (m === 12 && d === 25);
-      if (dow === 0 || holiday) continue;
-      var isToday = sameDay(dt, now);
-      var isPast = dt < now;
-      var present = false;
-      if (isToday) present = att.status !== 'none';
-      else if (isPast) present = kid.absences.indexOf(d) < 0;
-      if (present) presentDays.push(d);
+    if (realMode) {
+      var rlogs = dbAttendance[kidId] || {};
+      for (var rd = 1; rd <= days; rd++) {
+        var riso = y + '-' + pad(m) + '-' + pad(rd);
+        if (rlogs[riso] && rlogs[riso].status !== 'absent') presentDays.push(rd);
+      }
+    } else {
+      for (var d = 1; d <= days; d++) {
+        var dt = new Date(y, m - 1, d);
+        var dow = dt.getDay();
+        var holiday = (m === 12 && d === 25);
+        if (dow === 0 || holiday) continue;
+        var isToday = sameDay(dt, now);
+        var isPast = dt < now;
+        var present = false;
+        if (isToday) present = att.status !== 'none';
+        else if (isPast) present = kid.absences.indexOf(d) < 0;
+        if (present) presentDays.push(d);
+      }
     }
     var monthPresent = presentDays.length;
     // 이번 주 월~토 6일 중 출석
@@ -1046,20 +1128,36 @@
     }
     // 연속 등원 (수련일 기준)
     var streak = 0;
-    for (var k = 0; k < 62; k++) {
-      var cd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - k);
-      var cdow = cd.getDay();
-      var chol = cd.getMonth() + 1 === 12 && cd.getDate() === 25;
-      if (cdow === 0 || chol) continue;
-      var pres;
-      if (sameDay(cd, now)) pres = att.status !== 'none';
-      else if (cd.getMonth() + 1 === m && cd.getFullYear() === y) pres = kid.absences.indexOf(cd.getDate()) < 0;
-      else pres = true;
-      if (sameDay(cd, now)) {
-        if (!pres) continue;
-        streak++;
-      } else if (pres) streak++;
-      else break;
+    if (realMode) {
+      var sLogs = dbAttendance[kidId] || {};
+      for (var rk = 0; rk < 62; rk++) {
+        var rcd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - rk);
+        var rcdow = rcd.getDay();
+        var rchol = rcd.getMonth() + 1 === 12 && rcd.getDate() === 25;
+        if (rcdow === 0 || rchol) continue;
+        var rhas = sLogs[isoDate(rcd)] && sLogs[isoDate(rcd)].status !== 'absent';
+        if (sameDay(rcd, now)) {
+          if (!rhas) continue;
+          streak++;
+        } else if (rhas) streak++;
+        else break;
+      }
+    } else {
+      for (var k = 0; k < 62; k++) {
+        var cd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - k);
+        var cdow = cd.getDay();
+        var chol = cd.getMonth() + 1 === 12 && cd.getDate() === 25;
+        if (cdow === 0 || chol) continue;
+        var pres;
+        if (sameDay(cd, now)) pres = att.status !== 'none';
+        else if (cd.getMonth() + 1 === m && cd.getFullYear() === y) pres = kid.absences.indexOf(cd.getDate()) < 0;
+        else pres = true;
+        if (sameDay(cd, now)) {
+          if (!pres) continue;
+          streak++;
+        } else if (pres) streak++;
+        else break;
+      }
     }
     var rows = missionRows({ weekPresent: weekPresent, monthPresent: monthPresent, streak: streak });
     var done = 0;
@@ -1554,8 +1652,204 @@
     if (lu) lu.addEventListener('click', function () { doLevelUp(kidId); });
   }
 
-  /* =============== 사범님 모드 =============== */
+  /* =============== 사범님 모드 (PIN 잠금 · 실서버 RPC) =============== */
+  function rpcCall(name, params) {
+    if (!sb) return Promise.reject(new Error('서버 설정 없음'));
+    return sb.rpc(name, params).then(function (res) {
+      if (res.error) throw new Error(res.error.message || '요청에 실패했습니다.');
+      return res.data;
+    });
+  }
+
   function renderAdmin() {
+    var lockEl = $('#adminLock'), bodyEl = $('#adminBody');
+    if (lockEl) lockEl.hidden = ADMIN.unlocked;
+    if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
+    if (!ADMIN.unlocked) return;
+    if (sb) { renderAdminReal(); renderInquiries(); return; }
+    renderAdminDemo();
+  }
+
+  function normalizeRosterRow(r) {
+    var t = r.today || {};
+    var st = t.status === 'in' || t.status === 'out' ? t.status : 'none';
+    return {
+      id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
+      initial: initialOf(r.name), rank: r.rank || '무급',
+      mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
+      level: r.level || 1, stars: r.stars || 0,
+      unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
+      equipped: Object.assign(defaultEquipped(), r.equipped_gear || {}),
+      stickerLog: Array.isArray(r.sticker_log) ? r.sticker_log : [],
+      levelLog: Array.isArray(r.level_log) ? r.level_log : [],
+      today: { status: st, inTime: t.inTime || null, outTime: t.outTime || null }
+    };
+  }
+
+  function adminRefreshRoster() {
+    if (!sb || !ADMIN.pin) return Promise.resolve();
+    return rpcCall('instructor_roster', { p_pin: ADMIN.pin }).then(function (data) {
+      ADMIN.roster = (data || []).map(normalizeRosterRow);
+      if (ui.tab === 'admin' && ADMIN.unlocked) { renderAdminReal(); renderUploadKidOptions(); }
+    }).catch(function (e) { showToast('관원 정보를 불러오지 못했습니다: ' + e.message); });
+  }
+
+  function renderAdminReal() {
+    var now = todayDate();
+    $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
+    var resetBtn = $('#resetAttendanceBtn');
+    if (resetBtn) resetBtn.hidden = true;
+    var list = ADMIN.roster || [];
+    var counts = { none: 0, in: 0, out: 0 };
+    list.forEach(function (s) { var st = (s.today && s.today.status) || 'none'; if (counts[st] != null) counts[st]++; });
+    $('#adminSummary').innerHTML =
+      '<div class="summary-tile"><strong>' + counts.none + '</strong><span>등원 전</span></div>' +
+      '<div class="summary-tile t-in"><strong>' + counts.in + '</strong><span>수련 중</span></div>' +
+      '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
+
+    var roster = $('#adminRoster');
+    if (!list.length) {
+      roster.innerHTML = '<div class="log-empty">등록된 관원이 없습니다. Supabase students 테이블에 관원을 추가해 주세요.</div>';
+      return;
+    }
+    roster.innerHTML = list.map(function (s) {
+      var id = s.id;
+      var a = s.today || { status: 'none', inTime: null, outTime: null };
+      var badge = a.status === 'in' ? '<span class="status-badge in">수련 중</span>' :
+                  a.status === 'out' ? '<span class="status-badge out">하원 완료</span>' :
+                  '<span class="status-badge none">등원 전</span>';
+      var actions = '';
+      if (a.status === 'none') {
+        actions = '<button type="button" class="btn btn-navy" data-act="in" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>등원 처리</button>';
+      } else if (a.status === 'in') {
+        actions = '<button type="button" class="btn btn-green" data-act="out" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>하원 처리</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm" data-act="undo-in" data-kid="' + id + '">등원 취소</button>';
+      } else {
+        actions = '<button type="button" class="btn btn-outline-navy" data-act="undo-out" data-kid="' + id + '">하원 취소</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm" data-act="reset-kid" data-kid="' + id + '">처음으로</button>';
+      }
+      var rankOpts = RANK_OPTIONS.map(function (r) {
+        return '<option value="' + r + '"' + (s.rank === r ? ' selected' : '') + '>' + r + '</option>';
+      }).join('');
+      var reasonOpts = PRAISE_REASONS.map(function (r) {
+        return '<option value="' + r + '"' + (ui.reason[id] === r ? ' selected' : '') + '>' + r + '</option>';
+      }).join('');
+      return '<article class="roster-card is-linked" data-kid="' + id + '">' +
+        '<div class="roster-head">' +
+          '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
+          '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동</small></span>' +
+          badge +
+        '</div>' +
+        '<div class="roster-meta">' +
+          '<label class="rank-select"><span>급수·단수</span>' +
+            '<select data-rank="' + id + '" aria-label="' + esc(s.name) + ' 급수·단수 변경">' + rankOpts + '</select>' +
+          '</label>' +
+          '<div class="roster-sticker"><span>칭찬 스티커</span><strong>★ ' + s.mission_points + '</strong><small>Lv.' + s.level + ' ' + esc(levelName(s.level)) + '</small></div>' +
+        '</div>' +
+        '<div class="roster-times">' +
+          '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
+          '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
+        '</div>' +
+        '<div class="roster-actions">' + actions + '</div>' +
+        '<div class="sticker-give">' +
+          '<select data-reason="' + id + '" aria-label="' + esc(s.name) + ' 칭찬 사유 선택">' + reasonOpts + '</select>' +
+          '<button type="button" class="btn btn-gold" data-give="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>+ 칭찬 스티커 주기</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    $all('[data-act]', roster).forEach(function (b) {
+      b.addEventListener('click', function () { adminAction(b.getAttribute('data-act'), b.getAttribute('data-kid')); });
+    });
+    $all('[data-rank]', roster).forEach(function (sel) {
+      sel.addEventListener('change', function () { changeRank(sel.getAttribute('data-rank'), sel.value); });
+    });
+    $all('[data-reason]', roster).forEach(function (sel) {
+      sel.addEventListener('change', function () { ui.reason[sel.getAttribute('data-reason')] = sel.value; });
+    });
+    $all('[data-give]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-give');
+        giveSticker(id, ui.reason[id] || PRAISE_REASONS[0]);
+      });
+    });
+  }
+
+  function loadInquiries() {
+    if (!sb || !ADMIN.pin) return Promise.resolve();
+    return rpcCall('instructor_inquiries', { p_pin: ADMIN.pin }).then(function (data) {
+      ADMIN.inquiries = Array.isArray(data) ? data : [];
+      renderInquiries();
+    }).catch(function () { /* noop */ });
+  }
+
+  function renderInquiries() {
+    var box = $('#inquiryList');
+    if (!box) return;
+    var list = ADMIN.inquiries || [];
+    var cEl = $('#inquiryCount');
+    if (cEl) cEl.textContent = list.length ? list.length + '건' : '';
+    if (!list.length) {
+      box.innerHTML = '<div class="log-empty">아직 접수된 문의가 없습니다. 홈페이지 체험·입관 문의 폼으로 접수된 내용이 여기에 표시됩니다.</div>';
+      return;
+    }
+    box.innerHTML = list.map(function (q) {
+      var stTxt = q.status === 'new' ? '새 문의' : q.status === 'contacted' ? '연락 완료' : '종료';
+      var tel = String(q.phone || '').replace(/[^0-9+]/g, '');
+      var btn = q.status === 'new'
+        ? '<button type="button" class="btn btn-ghost btn-sm" data-inq="' + q.id + '" data-st="contacted">연락 완료로 표시</button>'
+        : (q.status === 'contacted' ? '<button type="button" class="btn btn-ghost btn-sm" data-inq="' + q.id + '" data-st="closed">종료로 표시</button>' : '');
+      return '<div class="inquiry-item ' + esc(q.status || 'new') + '">' +
+        '<div class="iq-top"><strong>' + esc(q.name) + '</strong><span class="iq-chip">' + stTxt + '</span><time>' + esc(q.createdAt || '') + '</time></div>' +
+        '<div class="iq-meta"><a href="tel:' + esc(tel) + '">' + esc(q.phone || '') + '</a>' + (q.who ? ' · ' + esc(q.who) : '') + '</div>' +
+        (q.message ? '<p class="iq-msg">' + esc(q.message) + '</p>' : '') +
+        '<div class="iq-actions">' + btn + '</div>' +
+      '</div>';
+    }).join('');
+    $all('[data-inq]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        rpcCall('instructor_set_inquiry_status', { p_pin: ADMIN.pin, p_id: Number(b.getAttribute('data-inq')), p_status: b.getAttribute('data-st') })
+          .then(loadInquiries)
+          .catch(function (e) { showToast(e.message); });
+      });
+    });
+  }
+
+  function unlockAdmin(pin) {
+    var msgEl = $('#adminLockMsg');
+    if (msgEl) msgEl.hidden = true;
+    function ok() {
+      ADMIN.unlocked = true;
+      ADMIN.pin = pin;
+      var inp = $('#adminPinInput'); if (inp) inp.value = '';
+      showToast('사범님 모드 잠금이 해제되었습니다');
+      if (sb) {
+        Promise.all([adminRefreshRoster(), loadInquiries()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
+      } else {
+        renderAdmin();
+      }
+    }
+    function fail(msg) {
+      if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; }
+    }
+    if (sb) {
+      rpcCall('instructor_login', { p_pin: pin }).then(function (res) {
+        if (res === true) ok(); else fail('PIN이 올바르지 않습니다.');
+      }).catch(function (e) { fail('PIN 확인에 실패했습니다: ' + e.message); });
+    } else if (pin === '0606') {
+      ok();
+    } else {
+      fail('PIN이 올바르지 않습니다.');
+    }
+  }
+
+  function lockAdmin() {
+    ADMIN.unlocked = false;
+    ADMIN.pin = '';
+    renderAdmin();
+  }
+
+  function renderAdminDemo() {
     var now = todayDate();
     $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
     var counts = { none: 0, in: 0, out: 0 };
@@ -1638,6 +1932,20 @@
   }
 
   function adminAction(act, kidId) {
+    if (sb && ADMIN.unlocked) {
+      var actMap = { 'in': 'in', 'out': 'out', 'undo-in': 'undo_in', 'undo-out': 'undo_out', 'reset-kid': 'reset' };
+      var ro = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+      var nm = ro ? ro.name : '관원';
+      var actTxt = act === 'in' ? ' 등원 처리' : act === 'out' ? ' 하원 처리' : act === 'undo-in' ? ' 등원 취소' : act === 'undo-out' ? ' 하원 취소' : ' 오늘 상태 초기화';
+      rpcCall('instructor_attendance_set', { p_pin: ADMIN.pin, p_student_id: kidId, p_action: actMap[act] || act })
+        .then(function () {
+          showToast(nm + actTxt + ' · 학부모 화면에 반영됩니다');
+          return adminRefreshRoster();
+        })
+        .then(reloadMyData)
+        .catch(function (e) { showToast('처리에 실패했습니다: ' + e.message); });
+      return;
+    }
     var k = KIDS[kidId];
     var a = state.attendance[kidId];
     var now = fmtNow();
@@ -1666,6 +1974,18 @@
   /* ----- 급수/단수 변경 · 칭찬 스티커 지급 · 장비 장착 · 레벨업 ----- */
   function changeRank(kidId, rank) {
     if (RANK_OPTIONS.indexOf(rank) < 0) return;
+    if (sb && ADMIN.unlocked) {
+      var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+      if (!rs || rs.rank === rank) return;
+      rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: { rank: rank } })
+        .then(function () {
+          showToast(rs.name + ' 급수·단수 변경 · ' + rs.rank + ' → ' + rank);
+          return adminRefreshRoster();
+        })
+        .then(reloadMyData)
+        .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
+      return;
+    }
     var prev = rankOf(kidId);
     if (prev === rank) return;
     state.ranks[kidId] = rank;
@@ -1675,6 +1995,30 @@
   }
 
   function giveSticker(kidId, reason) {
+    if (sb && ADMIN.unlocked) {
+      var gs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+      if (!gs) return;
+      var gtotal = gs.mission_points + 1;
+      var gunlocked = (gs.unlocked || ['top']).slice();
+      var gnewly = [];
+      GEAR.forEach(function (it) { if (gunlocked.indexOf(it.id) < 0 && gtotal >= it.req) { gunlocked.push(it.id); gnewly.push(it); } });
+      var glog = [{ date: kstTodayIso(), reason: reason, delta: 1 }].concat(gs.stickerLog || []);
+      rpcCall('instructor_update_student', {
+        p_pin: ADMIN.pin, p_student_id: kidId,
+        p_patch: { mission_points: gtotal, lifetime_points: (gs.lifetime_points || 0) + 1, unlocked_gear: gunlocked, sticker_log: glog }
+      }).then(function () {
+        if (gnewly.length) {
+          var gnames = gnewly.map(function (g) { return "'" + g.name + "'"; }).join(', ');
+          showToast('🎉 ' + gs.name + ' ' + gnames + ' 해금! 스티커 ' + gtotal + '개 · 미션·장비 탭에서 장착하세요');
+        } else {
+          var gnext = null;
+          for (var gi = 0; gi < GEAR.length; gi++) { if (gunlocked.indexOf(GEAR[gi].id) < 0) { gnext = GEAR[gi]; break; } }
+          showToast(gs.name + ' +1 칭찬 스티커 (' + reason + ') · 총 ' + gtotal + '개' + (gnext ? ' · ' + gnext.name + '까지 ' + (gnext.req - gtotal) + '개' : ' · 모든 장비 해금!'));
+        }
+        return adminRefreshRoster();
+      }).then(reloadMyData).catch(function (e) { showToast(e.message); });
+      return;
+    }
     var k = KIDS[kidId];
     state.stickers[kidId] = (state.stickers[kidId] || 0) + 1;
     state.lifetime[kidId] = (state.lifetime[kidId] || 0) + 1;
@@ -1699,6 +2043,24 @@
     var it = gearById(gearId);
     if (!it) return;
     var k = KIDS[kidId];
+    if (realMode && sb) {
+      if (g.unlocked.indexOf(gearId) < 0) {
+        showToast("'" + it.name + "'는 아직 해금 전이에요. 사범님께 칭찬 스티커를 받으면 열려요");
+        return;
+      }
+      if (gearId === 'top' && g.equipped.top) {
+        showToast('도복 상의는 기본으로 항상 착용합니다');
+        return;
+      }
+      var equipNext = !g.equipped[gearId];
+      rpcCall('parent_equip_gear', { p_student_id: kidId, p_gear_id: gearId, p_equip: equipNext }).then(function (row) {
+        applyStudentRow(row);
+        refreshAll();
+        if (ui.tab === 'mission') renderMission();
+        showToast(k.name + ' ' + it.name + (equipNext ? ' 장착!' : ' 해제'));
+      }).catch(function (e) { showToast(e.message); });
+      return;
+    }
     if (g.unlocked.indexOf(gearId) < 0) {
       if ((state.stickers[kidId] || 0) < it.req) return;
       g.unlocked.push(gearId);
@@ -1721,6 +2083,25 @@
     var g = state.gear[kidId];
     if (unlockedCount(kidId) < GEAR_IDS.length) return;
     var k = KIDS[kidId];
+    if (realMode && sb) {
+      rpcCall('parent_level_up', { p_student_id: kidId }).then(function (row) {
+        applyStudentRow(row);
+        ui.levelUpFx = kidId;
+        ui.logExpanded = false;
+        refreshAll();
+        if (ui.tab === 'mission') renderMission();
+        var nl = state.level[kidId];
+        showToast('🎉 ' + k.name + ' Lv.' + nl + ' ' + levelName(nl) + ' 달성! 훈장 ★' + state.stars[kidId] + ' 획득 — 새 장비 도전 시작');
+        clearTimeout(levelFxTimer);
+        levelFxTimer = setTimeout(function () {
+          if (ui.levelUpFx === kidId) {
+            ui.levelUpFx = null;
+            if (ui.tab === 'mission') renderMission();
+          }
+        }, 3200);
+      }).catch(function (e) { showToast(e.message); });
+      return;
+    }
     var cyc = state.stickers[kidId] || 0;
     var newLv = (state.level[kidId] || 1) + 1;
     if (!state.levelLog[kidId]) state.levelLog[kidId] = [];
@@ -1763,6 +2144,8 @@
     $('#upTitle').value = '';
     $('#upComment').value = '';
     $('#upKid').value = '';
+    var vu = $('#upVideoUrl');
+    if (vu) vu.value = '';
   }
 
   function handleUploadSubmit(e) {
@@ -1771,6 +2154,7 @@
     var kidId = $('#upKid').value || null;
     var title = $('#upTitle').value.trim();
     var comment = $('#upComment').value.trim();
+    var videoUrl = (($('#upVideoUrl') && $('#upVideoUrl').value) || '').trim();
     if (!comment) {
       showToast('사범님 코멘트를 적어 주세요');
       $('#upComment').focus();
@@ -1779,9 +2163,62 @@
     if (!title) title = CLASS_LABEL[cls] + ' 오늘의 수련 기록';
 
     var first = uploadFiles[0];
-    var isVideo = uploadFiles.some(function (f) { return f.type.indexOf('video') === 0; });
+    var isVideo = !!videoUrl || uploadFiles.some(function (f) { return f.type.indexOf('video') === 0; });
     var todayIso = isoDate(todayDate());
 
+    /* --- 실서버: Storage 'album' 업로드 + instructor_add_album RPC --- */
+    if (sb && ADMIN.unlocked) {
+      var submitBtn = $('#uploadForm button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+
+      function doInsert(path, url) {
+        return rpcCall('instructor_add_album', {
+          p_pin: ADMIN.pin,
+          p_title: title,
+          p_comment: comment,
+          p_class: cls,
+          p_student_id: kidId || null,
+          p_media_type: isVideo ? 'video' : 'photo',
+          p_image_path: path || null,
+          p_image_url: url || null,
+          p_video_url: videoUrl || null,
+          p_duration: isVideo && !videoUrl ? '0:18' : null,
+          p_taken_on: kstTodayIso()
+        });
+      }
+
+      var task;
+      if (first) {
+        var fname = String(first.name || 'file');
+        var ext = (fname.indexOf('.') >= 0 ? fname.split('.').pop() : (isVideo ? 'mp4' : 'jpg')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg';
+        var path = todayIso.replace(/-/g, '') + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+        showToast('업로드 중…');
+        task = sb.storage.from('album').upload(path, first, {
+          upsert: false,
+          contentType: first.type || 'application/octet-stream'
+        }).then(function (up) {
+          if (up.error) throw new Error(up.error.message);
+          var pub = sb.storage.from('album').getPublicUrl(path);
+          return doInsert(path, pub.data.publicUrl);
+        });
+      } else {
+        task = doInsert(null, null);
+      }
+
+      task.then(function () {
+        resetUploadForm();
+        ui.albumCls = 'all'; ui.albumDate = 'all';
+        loadAlbumFromDB();
+        showToast('수련앨범에 등록됐습니다 · 학부모 화면에 바로 반영');
+      }).catch(function (err) {
+        showToast('앨범 등록 실패: ' + (err.message || err));
+      }).then(function () {
+        if (submitBtn) submitBtn.disabled = false;
+      });
+      return;
+    }
+
+    /* --- 체험 모드(로컬 미리보기) --- */
     function finish(imageData) {
       var item = {
         id: 'u' + Date.now(),
@@ -1821,6 +2258,272 @@
     }
   }
 
+  /* =============== 실서버(Supabase) 연동: 데이터 불러오기 · 로그인 · 실시간 =============== */
+  function initialOf(name) {
+    var n = String(name || '').trim();
+    if (!n) return '?';
+    return n.length >= 3 ? n.charAt(1) : n.slice(-1);
+  }
+  function kstTodayIso() {
+    var d = new Date(Date.now() + 9 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  function kstHM(ts) {
+    if (!ts) return null;
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return null;
+    var k = new Date(d.getTime() + 9 * 3600 * 1000);
+    return pad(k.getUTCHours()) + ':' + pad(k.getUTCMinutes());
+  }
+
+  function mapNotice(r) {
+    var body = Array.isArray(r.body) ? r.body : (r.body ? [String(r.body)] : []);
+    return { id: 'n' + r.id, tag: r.tag || '안내', date: r.notice_date || '', title: r.title, body: body };
+  }
+  function mapEvent(r) {
+    return { date: r.event_date, type: r.event_type || 'event', title: r.title, time: r.time_text || '', place: r.place || '', desc: r.description || '' };
+  }
+  function mapAlbum(r) {
+    return {
+      id: r.id, type: r.media_type || 'photo', cls: r.class_key || 'kids',
+      date: r.taken_on, title: r.title, comment: r.comment || '',
+      imageData: null, imageUrl: r.image_url || null, videoUrl: r.video_url || null,
+      scene: r.scene || 'upload', duration: r.duration || null,
+      kid: r.student_id || null, createdAt: r.created_at ? Date.parse(r.created_at) : 0
+    };
+  }
+  function mapStudent(r) {
+    return {
+      id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
+      initial: initialOf(r.name), rank: r.rank || '무급',
+      mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
+      level: r.level || 1, stars: r.stars || 0,
+      unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
+      equipped: Object.assign(defaultEquipped(), r.equipped_gear || {}),
+      stickerLog: Array.isArray(r.sticker_log) ? r.sticker_log : [],
+      levelLog: Array.isArray(r.level_log) ? r.level_log : []
+    };
+  }
+
+  /* ----- 공지·일정·앨범 (누구나 읽는 공개 데이터) ----- */
+  function loadNoticesFromDB() {
+    if (!sb) return;
+    sb.from('notices_schedules').select('*').eq('is_published', true).then(function (res) {
+      if (res.error || !res.data) return;
+      var notices = res.data.filter(function (r) { return r.kind === 'notice'; })
+        .map(mapNotice).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+      var events = res.data.filter(function (r) { return r.kind === 'schedule'; }).map(mapEvent)
+        .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      if (notices.length) { NOTICES = notices; LIVE.notices = true; }
+      EVENTS = events;
+      syncHomeBanner();
+      if (ui.tab === 'schedule') renderSchedule();
+      if (ui.tab === 'notice') renderNotices();
+    });
+  }
+  function loadAlbumFromDB() {
+    if (!sb) return;
+    sb.from('album_items').select('*').order('taken_on', { ascending: false }).order('created_at', { ascending: false }).then(function (res) {
+      if (res.error || !res.data) return;
+      BASE_ALBUM = res.data.map(mapAlbum);
+      LIVE.album = true;
+      updateAlbumFilterOptions();
+      if (ui.tab === 'album') renderAlbum();
+    });
+  }
+  function syncHomeBanner() {
+    var n = NOTICES[0];
+    if (!n) return;
+    var el = document.querySelector('#homeNoticeBanner .nb-text strong');
+    if (el) el.textContent = n.title;
+  }
+  function openTopNotice() {
+    var n = NOTICES[0];
+    switchTab('notice', { openId: n ? n.id : null });
+  }
+
+  /* ----- 인증 (카카오 OAuth) ----- */
+  function authInit() {
+    if (!sb) { setAuthUI(); return; }
+    sb.auth.getSession().then(function (r) {
+      authSession = (r && r.data && r.data.session) ? r.data.session : null;
+      afterAuthChange();
+    }).catch(function () { setAuthUI(); });
+    sb.auth.onAuthStateChange(function (evt, sess) {
+      authSession = sess || null;
+      if (evt === 'SIGNED_OUT') { realMode = false; myChildren = []; dbAttendance = {}; }
+      // 콜백 안에서 다른 Supabase 호출을 바로 하지 않도록 다음 틱에 처리
+      setTimeout(function () { afterAuthChange(); }, 0);
+    });
+  }
+  function afterAuthChange() {
+    if (authSession) {
+      loadMyChildren();
+    } else {
+      realMode = false;
+      myChildren = [];
+      setAuthUI();
+    }
+  }
+  function kakaoLogin() {
+    if (!sb) { showToast('서버 설정을 불러오지 못했습니다'); return; }
+    sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: 'https://jskumdo.kr/app.html' } });
+  }
+  function logout() {
+    if (!sb) return;
+    sb.auth.signOut();
+  }
+  function loadMyChildren() {
+    return sb.from('students').select('*').neq('status', 'left').order('created_at').then(function (res) {
+      if (res.error) { setAuthUI(); return; }
+      myChildren = (res.data || []).map(mapStudent);
+      if (myChildren.length) enterRealMode();
+      else setAuthUI();
+    });
+  }
+  function setAuthUI() {
+    var guest = $('#authGuest'), user = $('#authUser'), match = $('#matchForm');
+    if (!guest || !user || !match) return;
+    var logged = !!authSession;
+    guest.hidden = logged;
+    user.hidden = !logged;
+    match.hidden = !logged || myChildren.length > 0;
+    if (logged) {
+      var meta = (authSession.user && authSession.user.user_metadata) || {};
+      var nick = meta.full_name || meta.name || meta.nickname || meta.preferred_username || (authSession.user.email ? String(authSession.user.email).split('@')[0] : '학부모');
+      $('#authUserName').textContent = nick + ' 님';
+      $('#authUserAvatar').textContent = initialOf(nick);
+      $('#authUserSub').textContent = myChildren.length
+        ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
+        : '자녀를 처음 한 번만 연결해 주세요';
+    }
+    updateModeNote();
+  }
+  function updateModeNote() {
+    var el = $('#homeModeNote');
+    if (!el) return;
+    if (realMode) {
+      el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+    } else {
+      el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 아이의 등·하원이 실시간으로 연결됩니다.</span>';
+    }
+  }
+  function handleMatchSubmit(e) {
+    e.preventDefault();
+    var msgEl = $('#matchMsg');
+    var name = $('#matchName').value.trim();
+    var phone = $('#matchPhone').value.trim();
+    if (!name || !phone) { msgEl.textContent = '자녀 이름과 학부모 연락처를 모두 입력해 주세요.'; msgEl.hidden = false; return; }
+    msgEl.hidden = true;
+    if (!sb) { msgEl.textContent = '서버에 연결할 수 없습니다.'; msgEl.hidden = false; return; }
+    rpcCall('parent_match_student', { p_child_name: name, p_phone: phone }).then(function (data) {
+      if (!data || !data.length) throw new Error('일치하는 관원을 찾지 못했습니다. 이름과 학부모 연락처를 확인해 주세요.');
+      showToast(name + ' 연결 완료!');
+      $('#matchName').value = '';
+      $('#matchPhone').value = '';
+      return loadMyChildren();
+    }).catch(function (err) {
+      msgEl.textContent = (err && err.message) || '연결에 실패했습니다.';
+      msgEl.hidden = false;
+    });
+  }
+
+  /* ----- 실서버 자녀 데이터 → 화면 상태 ----- */
+  function applyRealChildren() {
+    var prevActive = state.activeKid;
+    KID_ORDER = myChildren.map(function (c) { return c.id; });
+    var newKids = {};
+    myChildren.forEach(function (c) {
+      newKids[c.id] = { id: c.id, name: c.name, grade: c.grade, clsName: c.clsName, initial: c.initial, absences: [], classTime: c.classTime };
+    });
+    KIDS = newKids;
+
+    var base = clone(DEFAULT_STATE);
+    base.customAlbum = [];
+    base.stickerLog = {}; base.levelLog = {}; base.ranks = {}; base.stickers = {}; base.lifetime = {}; base.level = {}; base.stars = {}; base.gear = {}; base.gearNews = {}; base.attendance = {};
+    myChildren.forEach(function (c) {
+      base.ranks[c.id] = c.rank;
+      base.stickers[c.id] = c.mission_points;
+      base.lifetime[c.id] = c.lifetime_points;
+      base.level[c.id] = c.level;
+      base.stars[c.id] = c.stars;
+      base.stickerLog[c.id] = c.stickerLog;
+      base.levelLog[c.id] = c.levelLog;
+      base.gear[c.id] = { unlocked: c.unlocked.slice(), equipped: Object.assign(defaultEquipped(), c.equipped) };
+      base.gearNews[c.id] = false;
+      base.attendance[c.id] = { status: 'none', inTime: null, outTime: null };
+    });
+    base.activeKid = newKids[prevActive] ? prevActive : KID_ORDER[0];
+    base.albumSeen = true;
+    state = base;
+    realMode = true;
+  }
+  function applyStudentRow(row) {
+    var id = row && row.id;
+    if (!id || !state.gear[id]) return;
+    state.ranks[id] = row.rank || '무급';
+    state.stickers[id] = row.mission_points || 0;
+    state.lifetime[id] = row.lifetime_points || 0;
+    state.level[id] = row.level || 1;
+    state.stars[id] = row.stars || 0;
+    state.gear[id] = { unlocked: (row.unlocked_gear || ['top']).slice(), equipped: Object.assign(defaultEquipped(), row.equipped_gear || {}) };
+    state.stickerLog[id] = row.sticker_log || [];
+    state.levelLog[id] = row.level_log || [];
+  }
+  function enterRealMode() {
+    applyRealChildren();
+    setAuthUI();
+    refreshAll();
+    if (ui.tab === 'mission') renderMission();
+    if (ui.tab === 'album') renderAlbum();
+    loadAttendanceLogs();
+    subscribeRealtime();
+  }
+  function loadAttendanceLogs() {
+    if (!sb || !realMode) return;
+    var ids = KID_ORDER.slice();
+    if (!ids.length) return;
+    sb.from('attendance_logs').select('*').in('student_id', ids).order('date', { ascending: true }).then(function (res) {
+      if (res.error || !res.data) return;
+      var next = {};
+      ids.forEach(function (id) { next[id] = {}; });
+      res.data.forEach(function (r) {
+        var rec = next[r.student_id];
+        if (!rec) return;
+        rec[r.date] = { status: r.status, inTime: kstHM(r.check_in_at), outTime: kstHM(r.check_out_at) };
+      });
+      dbAttendance = next;
+      var today = kstTodayIso();
+      ids.forEach(function (id) {
+        var lg = next[id][today];
+        if (!lg || lg.status === 'absent') state.attendance[id] = { status: 'none', inTime: null, outTime: null };
+        else state.attendance[id] = { status: lg.outTime ? 'out' : (lg.inTime ? 'in' : 'none'), inTime: lg.inTime, outTime: lg.outTime };
+      });
+      refreshAll();
+    });
+  }
+  function reloadMyData() {
+    if (!sb || !realMode || !myChildren.length) return Promise.resolve();
+    var ids = myChildren.map(function (c) { return c.id; });
+    return sb.from('students').select('*').in('id', ids).then(function (res) {
+      if (res.error || !res.data) return;
+      myChildren = res.data.map(mapStudent);
+      applyRealChildren();
+      setAuthUI();
+      refreshAll();
+      return loadAttendanceLogs();
+    });
+  }
+  function subscribeRealtime() {
+    if (!sb || realtimeChannel) return;
+    realtimeChannel = sb.channel('jinseong-kendo-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, function () { if (realMode) loadAttendanceLogs(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, function () { if (realMode) reloadMyData(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'album_items' }, function () { loadAlbumFromDB(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notices_schedules' }, function () { loadNoticesFromDB(); })
+      .subscribe();
+  }
+
   /* =============== 토스트 =============== */
   var toastTimer = null;
   function showToast(msg) {
@@ -1840,15 +2543,34 @@
 
     // 홈 배너 → 공지 (하단 탭에서 빼고 서브뷰로 열림)
     $('#homeNoticeBanner').addEventListener('click', function () {
-      switchTab('notice', { openId: 'n1' });
+      openTopNotice();
     });
     $('#goScheduleBtn').addEventListener('click', function () { switchTab('schedule'); });
     $('#goNoticeBtn').addEventListener('click', function () { switchTab('notice'); });
     $('#noticeBack').addEventListener('click', function () { switchTab(ui.noticeFrom || 'home'); });
     $('#bellBtn').addEventListener('click', function () {
-      switchTab('notice', { openId: 'n1' });
-      showToast('새 공지 1건 · 12월 25일 성탄절 휴관 안내');
+      openTopNotice();
+      if (NOTICES[0]) showToast('도장 공지 · ' + NOTICES[0].title);
     });
+
+    // 학부모 로그인 (카카오 OAuth) · 자녀 1회 연결
+    var kakaoBtn = $('#kakaoLoginBtn');
+    if (kakaoBtn) kakaoBtn.addEventListener('click', kakaoLogin);
+    var logoutBtn = $('#logoutBtn');
+    if (logoutBtn) logoutBtn.addEventListener('click', logout);
+    var matchForm = $('#matchForm');
+    if (matchForm) matchForm.addEventListener('submit', handleMatchSubmit);
+
+    // 사범님 모드 PIN 잠금
+    var pinForm = $('#adminPinForm');
+    if (pinForm) pinForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var pin = ($('#adminPinInput').value || '').trim();
+      if (!pin) return;
+      unlockAdmin(pin);
+    });
+    var lockBtn = $('#adminLockBtn');
+    if (lockBtn) lockBtn.addEventListener('click', function () { lockAdmin(); showToast('사범님 모드를 잠갔습니다'); });
 
     // 일정 토글
     $all('.seg-toggle button').forEach(function (b) {
@@ -1912,6 +2634,11 @@
     var h = (location.hash || '').replace('#', '');
     switchTab(['home', 'schedule', 'mission', 'album', 'notice', 'admin'].indexOf(h) >= 0 ? h : 'home');
     if (!state.albumSeen) $('#albumTabDot').classList.remove('off');
+    // 실서버(Supabase): 공개 데이터 먼저 불러오고, 로그인 세션 복원
+    setAuthUI();
+    loadNoticesFromDB();
+    loadAlbumFromDB();
+    authInit();
   }
 
   init();
