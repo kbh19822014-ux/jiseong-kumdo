@@ -846,7 +846,7 @@
           '<span class="dan-eyebrow">DAN PROMOTION · 승단 조건</span>' +
           (st.maxed
             ? '<h2 class="dan-title"><b>' + esc(st.cur) + '</b> 최고 단수</h2>'
-            : '<h2 class="dan-title"><b>' + esc(st.cur) + '</b><span class="dan-arrow">→</span><b class="is-goal">' + esc(st.goal) + '</b> 도전<small>' + (st.goalNum >= DAN_WORKSHOP_GOAL ? '중앙심사 · 춘계/추계 연 2회' : '승단 심사') + '</small></h2>') +
+            : '<h2 class="dan-title"><b>' + esc(st.cur) + '</b><span class="dan-arrow">→</span><b class="is-goal">' + esc(st.goal) + '</b> 도전<small>' + (st.goalNum >= DAN_WORKSHOP_GOAL ? '중앙심사 · 연 2회' : '승단 심사') + '</small></h2>') +
         '</div>' +
         danBadgeHTML(st) +
       '</div>';
