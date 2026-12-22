@@ -17,7 +17,7 @@
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
   var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [] };
+  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null };
 
   /* =============== 초등부 차량 탑승 체크 · 실시간 차량 위치 =============== */
   var SHUTTLE_ROUTES = ['매곡동', '예술고 앞 힐스테이트', '용봉동', '일곡동', '기타'];
@@ -231,7 +231,9 @@
     modalPlaying: false,
     logExpanded: false,
     reason: { dokyung: PRAISE_REASONS[0], doeun: PRAISE_REASONS[0] },
-    levelUpFx: null
+    levelUpFx: null,
+    adminSec: 'roster',
+    showInactive: false
   }; var levelFxTimer = null;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -2790,7 +2792,7 @@
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); return; }
+    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); showAdminSec(ui.adminSec || 'roster'); return; }
     renderAdminDemo();
   }
 
@@ -2807,6 +2809,7 @@
       shuttle_lat: (r.shuttle_lat != null && r.shuttle_lat !== '' && isFinite(Number(r.shuttle_lat))) ? Number(r.shuttle_lat) : null,
       shuttle_lng: (r.shuttle_lng != null && r.shuttle_lng !== '' && isFinite(Number(r.shuttle_lng))) ? Number(r.shuttle_lng) : null,
       parent_count: Number(r.parent_count || 0),
+      is_active: r.is_active !== false,
       status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
@@ -2853,12 +2856,80 @@
     el.classList.toggle('is-ok', !!text && !isError);
   }
 
+  /* ----- 사범님 서브 탭 (출석·명부 / 차량·코스 / 월간 통계 / 공지·앨범 / 관원 등록) ----- */
+  function showAdminSec(name) {
+    var tabs = $all('#adminSubtabs [data-admin-tab]');
+    var secs = $all('#adminBody [data-admin-sec]');
+    if (!tabs.length) return;
+    ui.adminSec = name || 'roster';
+    tabs.forEach(function (b) {
+      var on = b.getAttribute('data-admin-tab') === ui.adminSec;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    secs.forEach(function (sec) { sec.hidden = sec.getAttribute('data-admin-sec') !== ui.adminSec; });
+    if (ui.adminSec === 'shuttle') {
+      setTimeout(function () {
+        try { if (ADMIN_SHUTTLE.courseMap) ADMIN_SHUTTLE.courseMap.invalidateSize(); } catch (e) { /* noop */ }
+        if ((ADMIN_SHUTTLE.rows || []).length) renderAdminCourse(true);
+      }, 80);
+    } else if (ui.adminSec === 'stats') {
+      loadMonthlyStats(ADMIN.statsMonth || kstTodayIso().slice(0, 7));
+    }
+  }
+  function bindAdminSubtabs() {
+    var box = $('#adminSubtabs');
+    if (!box) return;
+    $all('[data-admin-tab]', box).forEach(function (b) {
+      b.addEventListener('click', function () { showAdminSec(b.getAttribute('data-admin-tab')); });
+    });
+    var prev = $('#statsPrevBtn'), next = $('#statsNextBtn');
+    if (prev) prev.addEventListener('click', function () { shiftStatsMonth(-1); });
+    if (next) next.addEventListener('click', function () { shiftStatsMonth(1); });
+  }
+  function shiftStatsMonth(delta) {
+    var cur = ADMIN.statsMonth || kstTodayIso().slice(0, 7);
+    var p = cur.split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+    ADMIN.statsMonth = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+    loadMonthlyStats(ADMIN.statsMonth);
+  }
+  function loadMonthlyStats(month) {
+    if (!sb || !ADMIN.pin) return Promise.resolve();
+    var m = month || kstTodayIso().slice(0, 7);
+    ADMIN.statsMonth = m;
+    var label = $('#statsMonthLabel');
+    if (label) label.textContent = m;
+    return rpcCall('instructor_monthly_stats', { p_pin: ADMIN.pin, p_month: m }).then(function (st) {
+      ADMIN.stats = st || {};
+      renderMonthlyStats();
+    }).catch(function (e) { showToast('월간 통계를 불러오지 못했습니다: ' + ((e && e.message) || e)); });
+  }
+  function renderMonthlyStats() {
+    var box = $('#adminStatsBody');
+    if (!box) return;
+    var s = ADMIN.stats || {};
+    function row(label, total, child, adult, note) {
+      return '<tr><th>' + label + (note ? '<small>' + note + '</small>' : '') + '</th><td>' + total + '</td><td class="is-child">' + child + '</td><td class="is-adult">' + adult + '</td></tr>';
+    }
+    box.innerHTML =
+      '<div class="stats-head-row"><span>📅 <b>' + esc(s.month || ADMIN.statsMonth || '') + '</b> 기준</span><span>🧒 유초등부(아이들) · 🥋 성인부</span></div>' +
+      '<table class="stats-table"><thead><tr><th></th><th>전체</th><th>🧒 유초등부</th><th>🥋 성인부</th></tr></thead><tbody>' +
+        row('재원(활성) 관원', s.active_total || 0, s.active_children || 0, s.active_adult || 0, '지금 활동 중') +
+        row('휴원 관원', s.inactive_total || 0, s.inactive_children || 0, s.inactive_adult || 0, '⏸️ 휴원 처리') +
+        row('이번 달 신규 등록', s.new_total || 0, s.new_children || 0, s.new_adult || 0, '등록일 기준') +
+        row('이번 달 출석(연인원)', s.att_total || 0, s.att_children || 0, s.att_adult || 0, '출석 건수 합계') +
+        row('출석한 관원 수', s.att_people_total || 0, s.att_people_children || 0, s.att_people_adult || 0, '한 달에 한 번 이상') +
+      '</tbody></table>' +
+      '<div class="stats-extra"><span>🚌 차량 이용 관원 <b>' + (s.shuttle_children || 0) + '명</b> <small>(유초등부)</small></span></div>';
+  }
   function renderAdminReal() {
     var now = todayDate();
     $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
     var resetBtn = $('#resetAttendanceBtn');
     if (resetBtn) resetBtn.hidden = true;
-    var list = ADMIN.roster || [];
+    var list = (ADMIN.roster || []).filter(function (s) { return s.is_active !== false; });
+    var inactiveList = (ADMIN.roster || []).filter(function (s) { return s.is_active === false; });
     var counts = { none: 0, in: 0, out: 0 };
     list.forEach(function (s) { var st = (s.today && s.today.status) || 'none'; if (counts[st] != null) counts[st]++; });
     var adultDanCount = list.filter(function (s) {
@@ -2872,12 +2943,7 @@
       '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
 
     var roster = $('#adminRoster');
-    if (!list.length) {
-      roster.innerHTML = '<div class="log-empty">등록된 관원이 없습니다. Supabase students 테이블에 관원을 추가해 주세요.</div>';
-      loadInstructorShuttle();
-      return;
-    }
-    roster.innerHTML = list.map(function (s) {
+    var activeHtml = list.length ? list.map(function (s) {
       var id = s.id;
       var a = s.today || { status: 'none', inTime: null, outTime: null };
       var badge = a.status === 'in' ? '<span class="status-badge in">수련 중</span>' :
@@ -2975,12 +3041,73 @@
         '</div>' +
         danBlock +
         '<div class="roster-actions">' + actions + '</div>' +
+        '<div class="roster-manage">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-st-active="' + id + '" data-active="0">⏸️ 휴원</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm is-danger" data-st-delete="' + id + '">🗑️ 완전 삭제</button>' +
+        '</div>' +
         '<div class="sticker-give">' +
           '<select data-reason="' + id + '" aria-label="' + esc(s.name) + ' 칭찬 사유 선택">' + reasonOpts + '</select>' +
           '<button type="button" class="btn btn-gold" data-give="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>+ 칭찬 스티커 주기</button>' +
         '</div>' +
       '</article>';
-    }).join('');
+    }).join('') : '<div class="log-empty">활성 관원이 없습니다. 휴원 관원을 복귀시키거나 새 관원을 등록해 주세요.</div>';
+
+    var inactiveHtml = '';
+    if (inactiveList.length) {
+      inactiveHtml = '<div class="inactive-wrap">' +
+        '<button type="button" class="inactive-toggle" id="inactiveToggleBtn" aria-expanded="' + (ui.showInactive ? 'true' : 'false') + '">⏸️ 휴원 관원 (' + inactiveList.length + '명) ' + (ui.showInactive ? '숨기기 ▴' : '보기 ▾') + '</button>' +
+        '<div class="inactive-list" id="inactiveList"' + (ui.showInactive ? '' : ' hidden') + '>' +
+          inactiveList.map(function (s) {
+            var daysTxt = s.shuttle_use ? (' · 🚌 ' + (s.shuttle_route || '권역 미지정')) : '';
+            return '<article class="roster-card is-inactive" data-kid="' + s.id + '">' +
+              '<div class="roster-head">' +
+                '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
+                '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + esc([s.clsName, s.grade].filter(Boolean).join(' · ')) + daysTxt + ' · ⚡ ' + fmtNum(combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank)) + '</small></span>' +
+                '<span class="status-badge none">⏸️ 휴원</span>' +
+              '</div>' +
+              '<div class="roster-manage">' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-st-active="' + s.id + '" data-active="1">▶️ 복귀</button>' +
+                '<button type="button" class="btn btn-ghost btn-sm is-danger" data-st-delete="' + s.id + '">🗑️ 완전 삭제</button>' +
+              '</div>' +
+            '</article>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    }
+    roster.innerHTML = activeHtml + inactiveHtml;
+
+    $all('[data-st-active]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-st-active');
+        var toActive = b.getAttribute('data-active') === '1';
+        var rs = (ADMIN.roster || []).filter(function (x) { return x.id === id; })[0];
+        var nm = rs ? rs.name : '관원';
+        var msg = toActive
+          ? (nm + ' 관원을 복귀시킬까요?\n다시 출석·차량 명단에 나타납니다.')
+          : (nm + ' 관원을 휴원 처리할까요?\n출석·차량 명단에서 숨겨집니다.');
+        if (typeof window.confirm === 'function' && !window.confirm(msg)) return;
+        b.disabled = true;
+        rpcCall('instructor_set_student_active', { p_pin: ADMIN.pin, p_student_id: id, p_active: toActive }).then(function () {
+          showToast('⏸️ ' + nm + (toActive ? ' 관원 복귀 완료 · 다시 명단에 표시됩니다' : ' 관원 휴원 처리됨 · 명단에서 숨김'));
+          return adminRefreshRoster();
+        }).catch(function (e) { b.disabled = false; showToast('처리하지 못했습니다: ' + ((e && e.message) || e)); });
+      });
+    });
+    $all('[data-st-delete]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-st-delete');
+        var rs = (ADMIN.roster || []).filter(function (x) { return x.id === id; })[0];
+        var nm = rs ? rs.name : '관원';
+        if (typeof window.confirm === 'function' && !window.confirm(nm + ' 관원을 완전히 삭제할까요?\n출석·스티커 기록이 모두 지워지고 되돌릴 수 없습니다.')) return;
+        b.disabled = true;
+        rpcCall('instructor_delete_student', { p_pin: ADMIN.pin, p_student_id: id }).then(function () {
+          showToast('🗑️ ' + nm + ' 관원을 완전히 삭제했습니다');
+          return adminRefreshRoster();
+        }).catch(function (e) { b.disabled = false; showToast('삭제하지 못했습니다: ' + ((e && e.message) || e)); });
+      });
+    });
+    var itg = $('#inactiveToggleBtn', roster);
+    if (itg) itg.addEventListener('click', function () { ui.showInactive = !ui.showInactive; renderAdminReal(); });
 
     $all('[data-act]', roster).forEach(function (b) {
       b.addEventListener('click', function () { adminAction(b.getAttribute('data-act'), b.getAttribute('data-kid')); });
@@ -5387,6 +5514,8 @@
     var addKidForm = $('#addKidForm');
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
     bindLoginModal();
+    bindAdminSubtabs();
+    showAdminSec(ui.adminSec || 'roster');
     var akClassSel = $('#akClass');
     if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
     var akRouteSel = $('#akShuttleRoute');

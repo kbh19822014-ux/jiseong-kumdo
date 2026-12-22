@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261223g">
+<link rel="stylesheet" href="css/app.css?v=20261223h">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -298,11 +298,6 @@
       </div>
       <p class="view-desc">등원·하원을 처리하면 학부모 화면에 즉시 반영됩니다. 수련앨범 사진·영상 업로드와 홈페이지로 접수된 문의 확인도 여기서 합니다.</p>
 
-      <a class="kiosk-link-btn" href="kiosk.html" target="_blank" rel="noopener">
-        <span class="kl-ic" aria-hidden="true">📱</span>
-        <span class="kl-text"><strong>셀프 출결 태블릿 열기 (kiosk.html)</strong><small>도장 입구에 둔 태블릿에서 관원이 4자리 번호로 직접 등·하원</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-      </a>
 
       <article class="card admin-lock" id="adminLock">
         <span class="lock-ic">
@@ -318,11 +313,23 @@
       </article>
 
       <div class="admin-body" id="adminBody" hidden>
+      <nav class="admin-subtabs" id="adminSubtabs" role="tablist" aria-label="사범님 모드 메뉴">
+        <button type="button" class="admin-subtab on" data-admin-tab="roster" role="tab" aria-selected="true">📋 출석·명부</button>
+        <button type="button" class="admin-subtab" data-admin-tab="shuttle" role="tab" aria-selected="false">🚌 차량·코스</button>
+        <button type="button" class="admin-subtab" data-admin-tab="stats" role="tab" aria-selected="false">📊 월간 통계</button>
+        <button type="button" class="admin-subtab" data-admin-tab="content" role="tab" aria-selected="false">📢 공지·앨범</button>
+        <button type="button" class="admin-subtab" data-admin-tab="addkid" role="tab" aria-selected="false">➕ 관원 등록</button>
+      </nav>
+
+      <section class="admin-sec" data-admin-sec="roster">
 
       <div class="admin-summary" id="adminSummary"></div>
 
       <div class="roster" id="adminRoster"></div>
 
+      </section>
+
+      <section class="admin-sec" data-admin-sec="shuttle" hidden>
       <article class="card admin-shuttle-card" id="adminShuttleCard">
         <div class="seg-head">
           <h2>🚌 오늘 차량 탑승 명단</h2>
@@ -333,6 +340,189 @@
         <div class="shuttle-course" id="adminShuttleCourse" hidden></div>
         <div class="shuttle-roster" id="adminShuttleRoster"></div>
       </article>
+
+      </section>
+
+      <section class="admin-sec" data-admin-sec="stats" hidden>
+      <article class="card admin-stats-card" id="adminStatsCard">
+        <div class="seg-head">
+          <h2>📊 월간 관원 통계</h2>
+          <div class="stats-month-nav">
+            <button type="button" class="stats-nav-btn" id="statsPrevBtn" aria-label="이전 달">◀</button>
+            <strong id="statsMonthLabel">2026-12</strong>
+            <button type="button" class="stats-nav-btn" id="statsNextBtn" aria-label="다음 달">▶</button>
+          </div>
+        </div>
+        <div class="stats-body" id="adminStatsBody"></div>
+        <p class="stats-note">유초등부(아이들) · 성인부를 나눠 집계합니다. 출석은 해당 월 출석 기록 기준(결석 제외)입니다.</p>
+      </article>
+
+      <article class="card inquiry-card">
+        <div class="seg-head">
+          <h2>홈페이지 접수 문의</h2>
+          <span class="seg-sub" id="inquiryCount"></span>
+        </div>
+        <div class="inquiry-list" id="inquiryList"></div>
+      </article>
+
+      </section>
+
+      <section class="admin-sec" data-admin-sec="content" hidden>
+      <article class="card add-kid-card add-sched-card">
+        <div class="seg-head">
+          <h2>새 일정 등록</h2>
+          <span class="seg-sub">대회 · 심사 · 강습회 · 행사</span>
+        </div>
+        <form id="addSchedForm" class="add-kid-form" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>대회명 · 일정명 <em>필수</em></span>
+              <input type="text" id="asTitle" placeholder="예) 진성관 신년 한마음 대회" autocomplete="off" maxlength="80">
+            </label>
+            <label class="field">
+              <span>일자 <em>필수</em></span>
+              <input type="date" id="asDate">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>구분</span>
+              <select id="asType">
+                <option value="contest">대회</option>
+                <option value="exam">승단·승급심사</option>
+                <option value="workshop">강습회</option>
+                <option value="event">행사·특강</option>
+                <option value="closed">휴관</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>참가비 <em>원 · 0 이면 무료</em></span>
+              <input type="text" id="asFee" inputmode="numeric" placeholder="예) 30000" maxlength="9" autocomplete="off">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>시간 <em>선택</em></span>
+              <input type="text" id="asTime" placeholder="예) 09:00 – 15:00" autocomplete="off" maxlength="40">
+            </label>
+            <label class="field">
+              <span>장소 <em>선택</em></span>
+              <input type="text" id="asPlace" placeholder="예) 광주 체육고등학교" autocomplete="off" maxlength="60">
+            </label>
+          </div>
+          <label class="field">
+            <span>안내 내용 <em>선택</em></span>
+            <textarea id="asDesc" rows="2" placeholder="예) 신청 마감 1월 12일 · 참가비는 당일 접수"></textarea>
+          </label>
+          <div class="sched-checks">
+            <label class="chk"><input type="checkbox" id="asAllowApply" checked><span>참가 신청 받기</span></label>
+            <label class="chk"><input type="checkbox" id="asLunch"><span>🍱 도시락 신청 받기</span></label>
+          </div>
+          <button type="submit" class="btn btn-navy btn-block">일정 등록</button>
+          <p class="auth-msg" id="addSchedMsg" hidden></p>
+        </form>
+      </article>
+
+      <article class="card schedule-apps-card">
+        <div class="seg-head">
+          <h2>일정별 참가 신청 현황</h2>
+          <span class="seg-sub" id="schedAppsCount"></span>
+        </div>
+        <div id="scheduleAppsList" class="sched-apps-list"></div>
+      </article>
+
+      <article class="card admin-push-card">
+        <div class="seg-head">
+          <h2>성인부 유단자에게 푸시 보내기</h2>
+          <span class="seg-sub" id="adultPushCount"></span>
+        </div>
+        <form id="adultPushForm" class="add-kid-form" novalidate>
+          <label class="field">
+            <span>제목 <em>필수</em></span>
+            <input type="text" id="apTitle" placeholder="예) 대한검도회 1월 승단심사 일정 안내" autocomplete="off" maxlength="60">
+          </label>
+          <label class="field">
+            <span>내용 <em>필수</em></span>
+            <textarea id="apBody" rows="3" placeholder="예) 1월 31일(토) 4단·5단 심판 강습회가 중앙연수원에서 있습니다." maxlength="300"></textarea>
+          </label>
+          <button type="submit" class="btn btn-navy btn-block">성인부 유단자에게 푸시 보내기</button>
+          <p class="auth-msg" id="adultPushMsg" hidden></p>
+        </form>
+        <p class="upload-hint">알림을 켠 <b>성인부 유단자(초단 이상)</b> 관원의 폰으로 바로 발송됩니다.<br>매월 1일·15일 대한검도회 강습회·승단 일정 자동 점검에서도 같은 알림이 전송됩니다.</p>
+      </article>
+
+      <div class="admin-tools">
+        <span>오늘 <b id="adminTodayLabel"></b> · 처리 시각은 현재 시각으로 기록됩니다</span>
+        <button type="button" class="text-btn text-btn--danger" id="resetAttendanceBtn">오늘 상태 초기화</button>
+      </div>
+
+      <article class="card upload-card">
+        <div class="seg-head">
+          <h2>수련앨범에 사진·영상 올리기</h2>
+          <span class="seg-sub">학부모 앨범에 바로 표시</span>
+        </div>
+        <form id="uploadForm" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>반 선택</span>
+              <select id="upClass">
+                <option value="kids">초등부</option>
+                <option value="youth">중·고등부</option>
+                <option value="adult">성인부</option>
+                <option value="event">심사·대회</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>관원 <em>선택</em></span>
+              <select id="upKid">
+                <option value="">전체 / 반 전체</option>
+                <option value="dokyung">김도경</option>
+                <option value="doeun">김도은</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>제목 <em>선택</em></span>
+            <input type="text" id="upTitle" placeholder="예) 목요일 기본기 수련">
+          </label>
+          <label class="field">
+            <span>사범님 코멘트</span>
+            <textarea id="upComment" rows="3" placeholder="예) 기본기 발차기·머리치기 자세가 많이 좋아졌습니다!"></textarea>
+          </label>
+          <label class="field">
+            <span>유튜브 링크 <em>선택 — 영상은 유튜브 주소로도 올릴 수 있어요</em></span>
+            <input type="url" id="upVideoUrl" placeholder="https://youtu.be/...">
+          </label>
+
+          <label class="file-drop" for="upFile">
+            <span class="file-drop-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 4.8-4.5 3.6 3.2 2.6-2.2 4 3.5"/></svg>
+            </span>
+            <span class="file-drop-text">
+              <strong>사진 · 영상 파일 첨부</strong>
+              <small>JPG · PNG · MP4 (사진은 15MB 이하 권장)</small>
+            </span>
+            <span class="file-drop-btn">파일 선택</span>
+            <input type="file" id="upFile" accept="image/*,video/*" multiple hidden>
+          </label>
+          <div class="file-chips" id="upFileList"></div>
+
+          <button type="submit" class="btn btn-navy btn-block">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5"/><path d="M5 19h14"/></svg>
+            앨범에 올리기
+          </button>
+          <p class="upload-hint">업로드한 사진·영상은 서버에 저장되어 <b>수련앨범</b> 탭과 학부모 화면에 바로 나타납니다.</p>
+        </form>
+      </article>
+
+      </section>
+
+      <section class="admin-sec" data-admin-sec="addkid" hidden>
+      <a class="kiosk-link-btn" href="kiosk.html" target="_blank" rel="noopener">
+        <span class="kl-ic" aria-hidden="true">📱</span>
+        <span class="kl-text"><strong>셀프 출결 태블릿 열기 (kiosk.html)</strong><small>도장 입구에 둔 태블릿에서 관원이 4자리 번호로 직접 등·하원</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
 
       <article class="card add-kid-card">
         <div class="seg-head">
@@ -455,163 +645,9 @@
         </form>
       </article>
 
-      <article class="card add-kid-card add-sched-card">
-        <div class="seg-head">
-          <h2>새 일정 등록</h2>
-          <span class="seg-sub">대회 · 심사 · 강습회 · 행사</span>
-        </div>
-        <form id="addSchedForm" class="add-kid-form" novalidate>
-          <div class="field-row">
-            <label class="field">
-              <span>대회명 · 일정명 <em>필수</em></span>
-              <input type="text" id="asTitle" placeholder="예) 진성관 신년 한마음 대회" autocomplete="off" maxlength="80">
-            </label>
-            <label class="field">
-              <span>일자 <em>필수</em></span>
-              <input type="date" id="asDate">
-            </label>
-          </div>
-          <div class="field-row">
-            <label class="field">
-              <span>구분</span>
-              <select id="asType">
-                <option value="contest">대회</option>
-                <option value="exam">승단·승급심사</option>
-                <option value="workshop">강습회</option>
-                <option value="event">행사·특강</option>
-                <option value="closed">휴관</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>참가비 <em>원 · 0 이면 무료</em></span>
-              <input type="text" id="asFee" inputmode="numeric" placeholder="예) 30000" maxlength="9" autocomplete="off">
-            </label>
-          </div>
-          <div class="field-row">
-            <label class="field">
-              <span>시간 <em>선택</em></span>
-              <input type="text" id="asTime" placeholder="예) 09:00 – 15:00" autocomplete="off" maxlength="40">
-            </label>
-            <label class="field">
-              <span>장소 <em>선택</em></span>
-              <input type="text" id="asPlace" placeholder="예) 광주 체육고등학교" autocomplete="off" maxlength="60">
-            </label>
-          </div>
-          <label class="field">
-            <span>안내 내용 <em>선택</em></span>
-            <textarea id="asDesc" rows="2" placeholder="예) 신청 마감 1월 12일 · 참가비는 당일 접수"></textarea>
-          </label>
-          <div class="sched-checks">
-            <label class="chk"><input type="checkbox" id="asAllowApply" checked><span>참가 신청 받기</span></label>
-            <label class="chk"><input type="checkbox" id="asLunch"><span>🍱 도시락 신청 받기</span></label>
-          </div>
-          <button type="submit" class="btn btn-navy btn-block">일정 등록</button>
-          <p class="auth-msg" id="addSchedMsg" hidden></p>
-        </form>
-      </article>
-
-      <article class="card schedule-apps-card">
-        <div class="seg-head">
-          <h2>일정별 참가 신청 현황</h2>
-          <span class="seg-sub" id="schedAppsCount"></span>
-        </div>
-        <div id="scheduleAppsList" class="sched-apps-list"></div>
-      </article>
-
-      <article class="card admin-push-card">
-        <div class="seg-head">
-          <h2>성인부 유단자에게 푸시 보내기</h2>
-          <span class="seg-sub" id="adultPushCount"></span>
-        </div>
-        <form id="adultPushForm" class="add-kid-form" novalidate>
-          <label class="field">
-            <span>제목 <em>필수</em></span>
-            <input type="text" id="apTitle" placeholder="예) 대한검도회 1월 승단심사 일정 안내" autocomplete="off" maxlength="60">
-          </label>
-          <label class="field">
-            <span>내용 <em>필수</em></span>
-            <textarea id="apBody" rows="3" placeholder="예) 1월 31일(토) 4단·5단 심판 강습회가 중앙연수원에서 있습니다." maxlength="300"></textarea>
-          </label>
-          <button type="submit" class="btn btn-navy btn-block">성인부 유단자에게 푸시 보내기</button>
-          <p class="auth-msg" id="adultPushMsg" hidden></p>
-        </form>
-        <p class="upload-hint">알림을 켠 <b>성인부 유단자(초단 이상)</b> 관원의 폰으로 바로 발송됩니다.<br>매월 1일·15일 대한검도회 강습회·승단 일정 자동 점검에서도 같은 알림이 전송됩니다.</p>
-      </article>
-
-      <div class="admin-tools">
-        <span>오늘 <b id="adminTodayLabel"></b> · 처리 시각은 현재 시각으로 기록됩니다</span>
-        <button type="button" class="text-btn text-btn--danger" id="resetAttendanceBtn">오늘 상태 초기화</button>
-      </div>
-
-      <article class="card inquiry-card">
-        <div class="seg-head">
-          <h2>홈페이지 접수 문의</h2>
-          <span class="seg-sub" id="inquiryCount"></span>
-        </div>
-        <div class="inquiry-list" id="inquiryList"></div>
-      </article>
-
-      <article class="card upload-card">
-        <div class="seg-head">
-          <h2>수련앨범에 사진·영상 올리기</h2>
-          <span class="seg-sub">학부모 앨범에 바로 표시</span>
-        </div>
-        <form id="uploadForm" novalidate>
-          <div class="field-row">
-            <label class="field">
-              <span>반 선택</span>
-              <select id="upClass">
-                <option value="kids">초등부</option>
-                <option value="youth">중·고등부</option>
-                <option value="adult">성인부</option>
-                <option value="event">심사·대회</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>관원 <em>선택</em></span>
-              <select id="upKid">
-                <option value="">전체 / 반 전체</option>
-                <option value="dokyung">김도경</option>
-                <option value="doeun">김도은</option>
-              </select>
-            </label>
-          </div>
-          <label class="field">
-            <span>제목 <em>선택</em></span>
-            <input type="text" id="upTitle" placeholder="예) 목요일 기본기 수련">
-          </label>
-          <label class="field">
-            <span>사범님 코멘트</span>
-            <textarea id="upComment" rows="3" placeholder="예) 기본기 발차기·머리치기 자세가 많이 좋아졌습니다!"></textarea>
-          </label>
-          <label class="field">
-            <span>유튜브 링크 <em>선택 — 영상은 유튜브 주소로도 올릴 수 있어요</em></span>
-            <input type="url" id="upVideoUrl" placeholder="https://youtu.be/...">
-          </label>
-
-          <label class="file-drop" for="upFile">
-            <span class="file-drop-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 4.8-4.5 3.6 3.2 2.6-2.2 4 3.5"/></svg>
-            </span>
-            <span class="file-drop-text">
-              <strong>사진 · 영상 파일 첨부</strong>
-              <small>JPG · PNG · MP4 (사진은 15MB 이하 권장)</small>
-            </span>
-            <span class="file-drop-btn">파일 선택</span>
-            <input type="file" id="upFile" accept="image/*,video/*" multiple hidden>
-          </label>
-          <div class="file-chips" id="upFileList"></div>
-
-          <button type="submit" class="btn btn-navy btn-block">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5"/><path d="M5 19h14"/></svg>
-            앨범에 올리기
-          </button>
-          <p class="upload-hint">업로드한 사진·영상은 서버에 저장되어 <b>수련앨범</b> 탭과 학부모 화면에 바로 나타납니다.</p>
-        </form>
-      </article>
-
       <div class="admin-lock-foot">
         <button type="button" class="btn btn-ghost btn-block" id="adminLockBtn">사범님 모드 잠그기</button>
+      </section>
       </div>
       </div>
     </section>
@@ -738,6 +774,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261223h"></script>
+<script src="js/app.js?v=20261223i"></script>
 </body>
 </html>

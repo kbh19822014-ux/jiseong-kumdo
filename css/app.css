@@ -1283,3 +1283,40 @@ ul{margin:0;padding:0;list-style:none}
 .combat-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#C0953F,#F1D58B);transition:width .4s}
 .combat-card-foot{margin-top:6px;font-size:11px;font-weight:700;color:#DCE6F5;position:relative;z-index:1}
 .combat-card-foot b{color:#F1D58B;font-weight:900}
+
+/* =========================================================
+   사범님 서브 탭 · 휴원/삭제 · 월간 관원 통계 (2026-12-23)
+   ========================================================= */
+.admin-subtabs{position:sticky;top:0;z-index:30;display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:9px 2px;margin:-4px -2px 10px;background:linear-gradient(180deg,#F4F7FC 72%,rgba(244,247,252,0));scrollbar-width:none}
+.admin-subtabs::-webkit-scrollbar{display:none}
+.admin-subtab{flex:none;border:1.5px solid #DDE5F0;background:#fff;color:var(--navy-700);border-radius:999px;padding:8px 12px;font-family:var(--sans);font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s;box-shadow:0 2px 6px rgba(15,35,66,.06)}
+.admin-subtab.on{background:var(--navy);border-color:var(--navy);color:#fff;box-shadow:0 5px 12px rgba(15,35,66,.22)}
+.admin-sec[hidden]{display:none}
+.roster-manage{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;justify-content:flex-end}
+.roster-manage .btn{font-size:11px;padding:6px 10px}
+.btn.is-danger{color:#A23A28;border-color:#EBC3BC}
+.btn.is-danger:hover{background:#FFF3F0}
+.inactive-wrap{margin-top:12px}
+.inactive-toggle{width:100%;border:1.5px dashed #C9D6E8;background:#fff;border-radius:13px;padding:10px 12px;font-family:var(--sans);font-size:12.5px;font-weight:800;color:var(--navy-700);cursor:pointer}
+.inactive-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.roster-card.is-inactive{opacity:.92;background:#F7F8FA}
+.admin-stats-card{padding:14px 15px}
+.stats-month-nav{display:inline-flex;align-items:center;gap:6px}
+.stats-month-nav strong{font-family:var(--sans);font-size:13px;font-weight:900;color:var(--navy);letter-spacing:.02em;min-width:64px;text-align:center}
+.stats-nav-btn{width:30px;height:30px;border:1.5px solid var(--line);border-radius:9px;background:#fff;color:var(--navy);font-size:11px;font-weight:800;cursor:pointer;display:grid;place-items:center;padding:0}
+.stats-nav-btn:hover{background:var(--navy-100)}
+.stats-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;font-weight:700;color:var(--muted);margin:2px 0 8px}
+.stats-head-row b{color:var(--navy);font-weight:900}
+.stats-table{width:100%;border-collapse:separate;border-spacing:0;font-family:var(--sans);background:#fff;border:1px solid #E6EDF6;border-radius:12px;overflow:hidden}
+.stats-table th,.stats-table td{padding:9px 8px;text-align:center;border-bottom:1px solid #EEF2F8;font-size:12px}
+.stats-table tr:last-child th,.stats-table tr:last-child td{border-bottom:0}
+.stats-table thead th{background:#F5F8FC;font-size:11px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+.stats-table tbody th{text-align:left;font-weight:800;color:var(--navy);font-size:11.5px;line-height:1.3}
+.stats-table tbody th small{display:block;font-size:9.5px;font-weight:600;color:var(--muted);margin-top:1px}
+.stats-table td{font-weight:800;color:var(--navy);font-size:13px;font-variant-numeric:tabular-nums}
+.stats-table td.is-child{color:#1E3A8A}
+.stats-table td.is-adult{color:#8A6415}
+.stats-extra{margin-top:9px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:8px 11px;font-size:11.5px;font-weight:700;color:var(--navy-700)}
+.stats-extra b{font-size:14px;font-weight:900;color:var(--navy);margin:0 2px}
+.stats-extra small{color:var(--muted);font-weight:600}
+.stats-note{margin:8px 0 0;font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.45}

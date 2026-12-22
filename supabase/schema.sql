@@ -4434,3 +4434,275 @@ begin
 end;
 $$;
 grant execute on function public.instructor_checkin(text, uuid, text) to anon, authenticated;
+-- =====================================================================
+-- 진성검도관 · 관원 휴원/완전 삭제 · 월간 관원 통계 (2026-12-23)
+--   1) students.is_active boolean not null default true (휴원 = false)
+--   2) instructor_set_student_active / instructor_delete_student
+--   3) instructor_shuttle_roster · instructor_checkin: 활성 관원만
+--   4) instructor_monthly_stats(p_pin, p_month 'YYYY-MM')
+-- =====================================================================
+
+alter table public.students add column if not exists is_active boolean not null default true;
+update public.students set is_active = true where is_active is null;
+
+-- 1) 휴원 / 복귀
+create or replace function public.instructor_set_student_active(p_pin text, p_student_id uuid, p_active boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  update public.students s
+     set is_active = coalesce(p_active, true), updated_at = now()
+   where s.id = p_student_id
+  returning * into rec;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+  end if;
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_set_student_active(text, uuid, boolean) to anon, authenticated;
+
+-- 2) 완전 삭제 (관련 기록 정리 후 관원 행 삭제)
+create or replace function public.instructor_delete_student(p_pin text, p_student_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+  end if;
+
+  delete from public.student_parents where student_id = p_student_id;
+  delete from public.shuttle_change_requests where student_id = p_student_id;
+  delete from public.shuttle_daily where student_id = p_student_id;
+  delete from public.push_subscriptions where student_id = p_student_id;
+  delete from public.attendance_logs where student_id = p_student_id;
+  delete from public.schedule_applications where student_id = p_student_id;
+  update public.album_items set student_id = null where student_id = p_student_id;
+  delete from public.students where id = p_student_id;
+
+  return jsonb_build_object('ok', true, 'deleted_id', p_student_id, 'name', rec.name);
+end;
+$$;
+grant execute on function public.instructor_delete_student(text, uuid) to anon, authenticated;
+
+-- 3) 오늘 차량 명단: 활성 관원만
+create or replace function public.instructor_shuttle_roster(p_pin text, p_ride_date date)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_ride_date, (now() at time zone 'Asia/Seoul')::date);
+  result jsonb;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'student_id', s.id,
+           'name', s.name,
+           'grade', s.grade,
+           'class_name', s.class_name,
+           'class_time', coalesce(sd.temp_class_time, s.class_time),
+           'rank', s.rank,
+           'phone', s.parent_phone,
+           'student_phone', s.student_phone,
+           'parent_name', s.parent_name,
+           'shuttle_use', s.shuttle_use,
+           'route', coalesce(sd.temp_route, s.shuttle_route),
+           'stop', coalesce(sd.temp_stop, s.shuttle_stop),
+           'shuttle_time', s.shuttle_time,
+           'shuttle_days', coalesce(s.shuttle_days, array['월','화','수','목','금']::text[]),
+           'shuttle_lat', s.shuttle_lat,
+           'shuttle_lng', s.shuttle_lng,
+           'base_route', s.shuttle_route,
+           'base_stop', s.shuttle_stop,
+           'base_class_time', s.class_time,
+           'temp_route', sd.temp_route,
+           'temp_stop', sd.temp_stop,
+           'temp_class_time', sd.temp_class_time,
+           'stop_lat', case when sd.temp_stop is not null then sd.temp_stop_lat else s.stop_lat end,
+           'stop_lng', case when sd.temp_stop is not null then sd.temp_stop_lng else s.stop_lng end,
+           'boarding', sd.boarding,
+           'note', sd.note,
+           'stop_order', sd.stop_order,
+           'eta_time', sd.eta_time,
+           'updated_at', sd.updated_at
+         ) order by coalesce(sd.stop_order, 9999), s.shuttle_route nulls last, s.name), '[]'::jsonb) into result
+    from public.students s
+    left join public.shuttle_daily sd
+      on sd.student_id = s.id and sd.ride_date = d
+   where s.status <> 'left'
+     and coalesce(s.is_active, true) = true
+     and coalesce(s.shuttle_use, false) = true;
+
+  return result;
+end;
+$$;
+grant execute on function public.instructor_shuttle_roster(text, date) to anon, authenticated;
+
+-- 4) 키오스크 출결(instructor_checkin): 활성 관원만
+create or replace function public.instructor_checkin(p_pin text, p_student_id uuid default null, p_student_pin text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := (now() at time zone 'Asia/Seoul')::date;
+  rec public.students;
+  a public.attendance_logs;
+  v_action text;
+  v_matches integer;
+  v_pin text := btrim(coalesce(p_student_pin, ''));
+  v_award jsonb := null;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  if p_student_id is null then
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '4자리 출결번호를 입력해 주세요.' using errcode = '22023';
+    end if;
+    select count(*) into v_matches
+      from public.students s
+     where s.status <> 'left' and coalesce(s.is_active, true) = true and s.student_pin = v_pin;
+    if v_matches = 0 then
+      raise exception '등록되지 않은 출결번호입니다.' using errcode = 'P0002';
+    end if;
+    if v_matches > 1 then
+      raise exception '같은 번호를 쓰는 관원이 여러 명입니다. 이름으로 선택해 주세요.' using errcode = 'P0003';
+    end if;
+    select * into rec from public.students s
+     where s.status <> 'left' and coalesce(s.is_active, true) = true and s.student_pin = v_pin
+     order by s.created_at limit 1;
+  else
+    select * into rec from public.students s
+     where s.id = p_student_id and s.status <> 'left' and coalesce(s.is_active, true) = true;
+    if not found then
+      raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+    end if;
+  end if;
+
+  select * into a from public.attendance_logs
+   where student_id = rec.id and date = d;
+
+  if a.id is null or a.check_in_at is null then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, recorded_by, updated_at)
+    values (rec.id, d, 'present', now(), null, 'kiosk', now())
+    on conflict (student_id, date) do update
+      set status = 'present', check_in_at = now(), check_out_at = null,
+          recorded_by = 'kiosk', updated_at = now();
+    v_action := 'in';
+    v_award := public._award_checkin_sticker(rec.id, d);
+  elsif a.check_out_at is null then
+    update public.attendance_logs
+       set check_out_at = now(), updated_at = now()
+     where student_id = rec.id and date = d;
+    v_action := 'out';
+  else
+    v_action := 'done';
+  end if;
+
+  select * into rec from public.students where id = rec.id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'action', v_action,
+    'time', to_char(now() at time zone 'Asia/Seoul', 'HH24:MI'),
+    'sticker', v_award,
+    'student', to_jsonb(rec) - 'student_pin' - 'parent_user_id' - 'parent_name'
+  );
+end;
+$$;
+grant execute on function public.instructor_checkin(text, uuid, text) to anon, authenticated;
+
+-- 5) 월간 관원 통계 (유초등부 아이들 / 성인부 구분)
+create or replace function public.instructor_monthly_stats(p_pin text, p_month text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_month text := coalesce(nullif(btrim(coalesce(p_month, '')), ''), to_char((now() at time zone 'Asia/Seoul')::date, 'YYYY-MM'));
+  v_start date;
+  v_end date;
+  result jsonb;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  if v_month !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then
+    raise exception '월 형식이 올바르지 않습니다. (예: 2026-12)' using errcode = '22023';
+  end if;
+  v_start := (v_month || '-01')::date;
+  v_end := (v_start + interval '1 month')::date;
+
+  with base as (
+    select s.*,
+           (coalesce(s.class_name, '') like '%성인%' or coalesce(s.grade, '') like '%성인%') as is_adult
+      from public.students s
+     where s.status <> 'left'
+  ),
+  att as (
+    select b.is_adult, count(*) as cnt, count(distinct a.student_id) as people
+      from public.attendance_logs a
+      join base b on b.id = a.student_id
+     where a.date >= v_start and a.date < v_end
+       and coalesce(a.status, 'present') <> 'absent'
+     group by b.is_adult
+  )
+  select jsonb_build_object(
+    'month', v_month,
+    'active_total', (select count(*) from base where coalesce(is_active, true)),
+    'active_children', (select count(*) from base where coalesce(is_active, true) and not is_adult),
+    'active_adult', (select count(*) from base where coalesce(is_active, true) and is_adult),
+    'inactive_total', (select count(*) from base where not coalesce(is_active, true)),
+    'inactive_children', (select count(*) from base where not coalesce(is_active, true) and not is_adult),
+    'inactive_adult', (select count(*) from base where not coalesce(is_active, true) and is_adult),
+    'new_total', (select count(*) from base
+                   where (created_at at time zone 'Asia/Seoul') >= v_start
+                     and (created_at at time zone 'Asia/Seoul') < v_end),
+    'new_children', (select count(*) from base
+                      where not is_adult
+                        and (created_at at time zone 'Asia/Seoul') >= v_start
+                        and (created_at at time zone 'Asia/Seoul') < v_end),
+    'new_adult', (select count(*) from base
+                   where is_adult
+                     and (created_at at time zone 'Asia/Seoul') >= v_start
+                     and (created_at at time zone 'Asia/Seoul') < v_end),
+    'att_total', (select coalesce(sum(cnt), 0) from att),
+    'att_children', coalesce((select cnt from att where not is_adult), 0),
+    'att_adult', coalesce((select cnt from att where is_adult), 0),
+    'att_people_total', (select coalesce(sum(people), 0) from att),
+    'att_people_children', coalesce((select people from att where not is_adult), 0),
+    'att_people_adult', coalesce((select people from att where is_adult), 0),
+    'shuttle_children', (select count(*) from base
+                          where coalesce(is_active, true) and not is_adult and coalesce(shuttle_use, false))
+  ) into result;
+
+  return result;
+end;
+$$;
+grant execute on function public.instructor_monthly_stats(text, text) to anon, authenticated;

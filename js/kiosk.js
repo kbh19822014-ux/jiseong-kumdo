@@ -122,7 +122,7 @@
     if (btn) btn.disabled = true;
     rpc('instructor_roster', { p_pin: pin }).then(function (data) {
       K.pin = pin;
-      K.roster = Array.isArray(data) ? data : [];
+      K.roster = (Array.isArray(data) ? data : []).filter(function (s) { return s.is_active !== false; });
       saveSessionPin(pin);
       unlockUI();
       toast('열렸습니다 · 4자리 출결번호를 입력하세요');
@@ -167,7 +167,7 @@
   function refreshRoster(silent) {
     if (!K.pin) return Promise.resolve();
     return rpc('instructor_roster', { p_pin: K.pin }).then(function (data) {
-      K.roster = Array.isArray(data) ? data : [];
+      K.roster = (Array.isArray(data) ? data : []).filter(function (s) { return s.is_active !== false; });
       renderClassChips();
       renderRoster();
     }).catch(function (err) {
@@ -490,7 +490,7 @@
     if (!saved) { gateShow(''); return; }
     rpc('instructor_roster', { p_pin: saved }).then(function (data) {
       K.pin = saved;
-      K.roster = Array.isArray(data) ? data : [];
+      K.roster = (Array.isArray(data) ? data : []).filter(function (s) { return s.is_active !== false; });
       unlockUI();
     }).catch(function () {
       clearSessionPin();
