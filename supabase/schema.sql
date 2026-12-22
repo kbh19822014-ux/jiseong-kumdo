@@ -23,6 +23,9 @@ create table if not exists public.students (
   parent_phone text,                      -- 숫자만 (예: 01077112851)
   parent_user_id uuid references auth.users(id) on delete set null,
   student_pin text,                         -- 카톡 없는 아이 간편 로그인용 4자리 숫자 (미설정 null)
+  shuttle_use boolean not null default false,  -- 초등부 차량 이용 여부
+  shuttle_route text,                       -- 차량 권역 (매곡동 · 예술고 앞 힐스테이트 · 용봉동 · 일곡동 · 기타)
+  shuttle_stop text,                        -- 탑승 장소 메모
   mission_points integer not null default 0,   -- 이번 레벨 사이클 칭찬 스티커
   lifetime_points integer not null default 0,  -- 누적 칭찬 스티커
   level integer not null default 1,
@@ -1449,3 +1452,488 @@ begin
 end;
 $$;
 grant execute on function public.instructor_schedule_applications(text, bigint) to anon, authenticated;
+
+-- =====================================================================
+-- 진성검도관 학부모 웹앱 · 셀프 출결 태블릿(kiosk) · 초등부 차량 탑승 체크 · 실시간 차량 위치
+-- 프로젝트: trrakwgrfysztxmblfqo (idempotent · 2026-12-22)
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1) students : 차량 이용 여부 · 권역 · 탑승 장소 메모
+-- ---------------------------------------------------------------------
+alter table public.students add column if not exists shuttle_use boolean not null default false;
+alter table public.students add column if not exists shuttle_route text;
+alter table public.students add column if not exists shuttle_stop text;
+
+-- ---------------------------------------------------------------------
+-- 2) shuttle_daily : 오늘 차량 탑승 체크 (관원·날짜당 1행)
+--    boarding : ride(차량 탑승) / pickup(직접 등하원) / skip(오늘 안 탐)
+--    anon/authenticated 직접 접근 금지 (RLS 정책 없음) — SECURITY DEFINER RPC 로만
+-- ---------------------------------------------------------------------
+create table if not exists public.shuttle_daily (
+  id uuid primary key default gen_random_uuid(),
+  ride_date date not null,
+  student_id uuid not null references public.students(id) on delete cascade,
+  boarding text not null check (boarding in ('ride','pickup','skip')),
+  note text,
+  updated_at timestamptz not null default now(),
+  unique (ride_date, student_id)
+);
+create index if not exists shuttle_daily_date_idx on public.shuttle_daily (ride_date);
+alter table public.shuttle_daily enable row level security;
+revoke all on public.shuttle_daily from anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 3) shuttle_locations : 실시간 차량 위치 (단일 행 'main')
+--    anon/authenticated 직접 접근 금지 (RLS 정책 없음) — SECURITY DEFINER RPC 로만
+-- ---------------------------------------------------------------------
+create table if not exists public.shuttle_locations (
+  id text primary key default 'main',
+  is_running boolean not null default false,
+  lat double precision,
+  lng double precision,
+  route_label text,
+  updated_at timestamptz not null default now()
+);
+insert into public.shuttle_locations (id) values ('main') on conflict (id) do nothing;
+alter table public.shuttle_locations enable row level security;
+revoke all on public.shuttle_locations from anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 4) 사범님 모드: 셀프 출결 체크인 (4자리 출결번호 또는 관원 id)
+--    등원 전 → 등원 완료(in) / 등원 중 → 하원 완료(out) / 하원 후 → done
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_checkin(
+  p_pin text,
+  p_student_id uuid default null,
+  p_student_pin text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := (now() at time zone 'Asia/Seoul')::date;
+  rec public.students;
+  a public.attendance_logs;
+  v_action text;
+  v_matches integer;
+  v_pin text := btrim(coalesce(p_student_pin, ''));
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  if p_student_id is null then
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '4자리 출결번호를 입력해 주세요.' using errcode = '22023';
+    end if;
+    select count(*) into v_matches
+      from public.students s
+     where s.status <> 'left' and s.student_pin = v_pin;
+    if v_matches = 0 then
+      raise exception '등록되지 않은 출결번호입니다.' using errcode = 'P0002';
+    end if;
+    if v_matches > 1 then
+      raise exception '같은 번호를 쓰는 관원이 여러 명입니다. 이름으로 선택해 주세요.' using errcode = 'P0003';
+    end if;
+    select * into rec from public.students s
+     where s.status <> 'left' and s.student_pin = v_pin
+     order by s.created_at limit 1;
+  else
+    select * into rec from public.students s
+     where s.id = p_student_id and s.status <> 'left';
+    if not found then
+      raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+    end if;
+  end if;
+
+  select * into a from public.attendance_logs
+   where student_id = rec.id and date = d;
+
+  if a.id is null or a.check_in_at is null then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, recorded_by, updated_at)
+    values (rec.id, d, 'present', now(), null, 'kiosk', now())
+    on conflict (student_id, date) do update
+      set status = 'present', check_in_at = now(), check_out_at = null,
+          recorded_by = 'kiosk', updated_at = now();
+    v_action := 'in';
+  elsif a.check_out_at is null then
+    update public.attendance_logs
+       set check_out_at = now(), updated_at = now()
+     where student_id = rec.id and date = d;
+    v_action := 'out';
+  else
+    v_action := 'done';
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'action', v_action,
+    'time', to_char(now() at time zone 'Asia/Seoul', 'HH24:MI'),
+    'student', to_jsonb(rec) - 'student_pin' - 'parent_user_id' - 'parent_name'
+  );
+end;
+$$;
+grant execute on function public.instructor_checkin(text, uuid, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5) 차량 탑승 체크 RPC
+-- ---------------------------------------------------------------------
+create or replace function public.set_shuttle_status(
+  p_student_id uuid,
+  p_ride_date date,
+  p_boarding text,
+  p_note text default null,
+  p_pin_name text default null,
+  p_pin text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_ride_date, (now() at time zone 'Asia/Seoul')::date);
+  rec public.shuttle_daily;
+  st public.students;
+begin
+  if not public._student_auth_ok(p_student_id, p_pin_name, p_pin) then
+    raise exception '이름 또는 간편번호가 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  if p_boarding is null or p_boarding not in ('ride', 'pickup', 'skip') then
+    raise exception '알 수 없는 탑승 상태입니다.' using errcode = '22023';
+  end if;
+  select * into st from public.students where id = p_student_id and status <> 'left';
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+  end if;
+
+  insert into public.shuttle_daily (ride_date, student_id, boarding, note, updated_at)
+  values (d, p_student_id, p_boarding,
+          nullif(left(btrim(coalesce(p_note, '')), 200), ''), now())
+  on conflict (ride_date, student_id) do update
+    set boarding = excluded.boarding,
+        note = coalesce(excluded.note, public.shuttle_daily.note),
+        updated_at = now();
+
+  select * into rec from public.shuttle_daily
+   where ride_date = d and student_id = p_student_id;
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.set_shuttle_status(uuid, date, text, text, text, text) to anon, authenticated;
+
+create or replace function public.get_shuttle_status(
+  p_student_ids uuid[],
+  p_ride_date date,
+  p_pin_name text default null,
+  p_pin text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_ride_date, (now() at time zone 'Asia/Seoul')::date);
+  v_ids uuid[] := array[]::uuid[];
+  rec public.students;
+  result jsonb;
+begin
+  if coalesce(btrim(p_pin_name), '') <> '' and coalesce(btrim(p_pin), '') <> '' then
+    rec := public._student_by_pin(p_pin_name, p_pin);
+    if rec.id is null then
+      raise exception '이름 또는 간편번호가 올바르지 않습니다.' using errcode = '28000';
+    end if;
+    v_ids := array[rec.id];
+  elsif auth.uid() is not null then
+    select coalesce(array_agg(s.id), array[]::uuid[]) into v_ids
+      from public.students s
+     where s.parent_user_id = auth.uid() and s.status <> 'left';
+  else
+    return '[]'::jsonb;
+  end if;
+
+  select coalesce(jsonb_agg(to_jsonb(sd) order by sd.updated_at desc), '[]'::jsonb) into result
+    from public.shuttle_daily sd
+   where sd.ride_date = d
+     and sd.student_id = any(v_ids)
+     and (p_student_ids is null or sd.student_id = any(p_student_ids));
+  return result;
+end;
+$$;
+grant execute on function public.get_shuttle_status(uuid[], date, text, text) to anon, authenticated;
+
+create or replace function public.instructor_shuttle_roster(
+  p_pin text,
+  p_ride_date date
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_ride_date, (now() at time zone 'Asia/Seoul')::date);
+  result jsonb;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'student_id', s.id,
+           'name', s.name,
+           'grade', s.grade,
+           'class_name', s.class_name,
+           'rank', s.rank,
+           'phone', s.parent_phone,
+           'parent_name', s.parent_name,
+           'shuttle_use', s.shuttle_use,
+           'route', s.shuttle_route,
+           'stop', s.shuttle_stop,
+           'boarding', sd.boarding,
+           'note', sd.note,
+           'updated_at', sd.updated_at
+         ) order by s.shuttle_route nulls last, s.name), '[]'::jsonb) into result
+    from public.students s
+    left join public.shuttle_daily sd
+      on sd.student_id = s.id and sd.ride_date = d
+   where s.status <> 'left' and coalesce(s.shuttle_use, false) = true;
+
+  return result;
+end;
+$$;
+grant execute on function public.instructor_shuttle_roster(text, date) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6) 실시간 차량 위치 RPC
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_update_shuttle_location(
+  p_pin text,
+  p_is_running boolean,
+  p_lat double precision,
+  p_lng double precision,
+  p_route_label text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.shuttle_locations;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  insert into public.shuttle_locations (id) values ('main') on conflict (id) do nothing;
+  update public.shuttle_locations set
+    is_running = coalesce(p_is_running, is_running),
+    lat = coalesce(p_lat, lat),
+    lng = coalesce(p_lng, lng),
+    route_label = coalesce(nullif(btrim(coalesce(p_route_label, '')), ''), route_label),
+    updated_at = now()
+  where id = 'main';
+
+  select * into rec from public.shuttle_locations where id = 'main';
+  return jsonb_build_object(
+    'id', rec.id, 'is_running', rec.is_running, 'lat', rec.lat, 'lng', rec.lng,
+    'route_label', rec.route_label, 'updated_at', rec.updated_at
+  );
+end;
+$$;
+grant execute on function public.instructor_update_shuttle_location(text, boolean, double precision, double precision, text) to anon, authenticated;
+
+create or replace function public.get_shuttle_live(
+  p_pin_name text default null,
+  p_pin text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.shuttle_locations;
+  st public.students;
+  ok boolean := false;
+begin
+  if coalesce(btrim(p_pin_name), '') <> '' and coalesce(btrim(p_pin), '') <> '' then
+    st := public._student_by_pin(p_pin_name, p_pin);
+    if st.id is null then
+      raise exception '이름 또는 간편번호가 올바르지 않습니다.' using errcode = '28000';
+    end if;
+    ok := true;
+  elsif p_pin is not null and public._pin_ok(p_pin) then
+    ok := true;
+  elsif auth.uid() is not null then
+    ok := true;
+  end if;
+
+  if not ok then
+    raise exception '로그인이 필요합니다.' using errcode = '28000';
+  end if;
+
+  select * into rec from public.shuttle_locations where id = 'main';
+  if rec.id is null then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'id', rec.id, 'is_running', rec.is_running, 'lat', rec.lat, 'lng', rec.lng,
+    'route_label', rec.route_label, 'updated_at', rec.updated_at
+  );
+end;
+$$;
+grant execute on function public.get_shuttle_live(text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7) instructor_update_student : shuttle_use / shuttle_route / shuttle_stop 저장·반환
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_new_pin text;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.';
+  end if;
+
+  if p_patch ? 'student_pin' then
+    v_new_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+    if v_new_pin <> '' and v_new_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+  end if;
+
+  update public.students s set
+    name = coalesce(nullif(btrim(p_patch->>'name'), ''), s.name),
+    grade = coalesce(p_patch->>'grade', s.grade),
+    class_name = coalesce(p_patch->>'class_name', s.class_name),
+    class_time = coalesce(p_patch->>'class_time', s.class_time),
+    rank = coalesce(nullif(p_patch->>'rank', ''), s.rank),
+    parent_name = coalesce(p_patch->>'parent_name', s.parent_name),
+    parent_phone = coalesce(p_patch->>'parent_phone', s.parent_phone),
+    student_pin = case
+        when p_patch ? 'student_pin' then nullif(btrim(coalesce(p_patch->>'student_pin', '')), '')
+        else s.student_pin end,
+    mission_points = coalesce((p_patch->>'mission_points')::int, s.mission_points),
+    lifetime_points = coalesce((p_patch->>'lifetime_points')::int, s.lifetime_points),
+    level = coalesce((p_patch->>'level')::int, s.level),
+    stars = coalesce((p_patch->>'stars')::int, s.stars),
+    unlocked_gear = case
+        when p_patch ? 'unlocked_gear'
+          then coalesce((select array_agg(v) from jsonb_array_elements_text(p_patch->'unlocked_gear') v), array['top']::text[])
+        else s.unlocked_gear end,
+    equipped_gear = coalesce(p_patch->'equipped_gear', s.equipped_gear),
+    sticker_log = coalesce(p_patch->'sticker_log', s.sticker_log),
+    level_log = coalesce(p_patch->'level_log', s.level_log),
+    status = coalesce(nullif(p_patch->>'status', ''), s.status),
+    shuttle_use = case
+        when p_patch ? 'shuttle_use' then coalesce((p_patch->>'shuttle_use')::boolean, s.shuttle_use)
+        else s.shuttle_use end,
+    shuttle_route = case
+        when p_patch ? 'shuttle_route' then nullif(btrim(coalesce(p_patch->>'shuttle_route', '')), '')
+        else s.shuttle_route end,
+    shuttle_stop = case
+        when p_patch ? 'shuttle_stop' then nullif(btrim(coalesce(p_patch->>'shuttle_stop', '')), '')
+        else s.shuttle_stop end,
+    updated_at = now()
+  where s.id = p_student_id;
+
+  select * into rec from public.students where id = p_student_id;
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8) instructor_add_student : shuttle_use / shuttle_route / shuttle_stop 저장·반환
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_name text;
+  v_pin text := '';
+  v_slug text;
+  i integer;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  v_name := btrim(coalesce(p_patch->>'name', ''));
+  if char_length(v_name) < 1 then
+    raise exception '관원 이름을 입력해 주세요.';
+  end if;
+
+  v_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+  if v_pin = '' then
+    for i in 1..200 loop
+      v_pin := lpad(((random() * 9000)::int + 1000)::text, 4, '0');
+      exit when not exists (
+        select 1 from public.students s
+        where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+      );
+      v_pin := '';
+    end loop;
+    if v_pin = '' then
+      raise exception '간편번호를 자동으로 정하지 못했습니다. 4자리를 직접 입력해 주세요.';
+    end if;
+  else
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+    if exists (
+      select 1 from public.students s
+      where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+    ) then
+      raise exception '같은 이름·같은 간편번호 관원이 이미 있습니다. 다른 번호를 정해 주세요.';
+    end if;
+  end if;
+
+  v_slug := nullif(btrim(coalesce(p_patch->>'slug', '')), '');
+  if v_slug is null then
+    v_slug := 's' || substr(md5(random()::text || clock_timestamp()::text), 1, 8);
+  end if;
+
+  insert into public.students (
+    slug, name, grade, class_name, class_time, rank,
+    parent_name, parent_phone, student_pin,
+    mission_points, lifetime_points, level, stars,
+    unlocked_gear, equipped_gear, sticker_log, level_log, status,
+    shuttle_use, shuttle_route, shuttle_stop
+  ) values (
+    v_slug, v_name,
+    nullif(btrim(coalesce(p_patch->>'grade', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_name', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_time', '')), ''),
+    coalesce(nullif(btrim(coalesce(p_patch->>'rank', '')), ''), '무급'),
+    nullif(btrim(coalesce(p_patch->>'parent_name', '')), ''),
+    nullif(regexp_replace(coalesce(p_patch->>'parent_phone', ''), '\D', '', 'g'), ''),
+    v_pin,
+    0, 0, 1, 0,
+    array['top']::text[],
+    '{"top":true,"hakama":false,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
+    '[]'::jsonb, '[]'::jsonb,
+    coalesce(nullif(btrim(coalesce(p_patch->>'status', '')), ''), 'active'),
+    coalesce((p_patch->>'shuttle_use')::boolean, false),
+    nullif(btrim(coalesce(p_patch->>'shuttle_route', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'shuttle_stop', '')), '')
+  )
+  returning * into rec;
+
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_add_student(text, jsonb) to anon, authenticated;

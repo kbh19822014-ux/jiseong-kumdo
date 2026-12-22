@@ -1,0 +1,246 @@
+/* =========================================================
+   진성검도관 셀프 출결 태블릿 (kiosk.html) — 남색·금색 · 큰 터치 버튼
+   ========================================================= */
+:root{
+  --navy:#0F2342;
+  --navy-900:#081426;
+  --navy-700:#17325C;
+  --navy-500:#2C4E80;
+  --navy-100:#E8EEF7;
+  --ink:#12203A;
+  --muted:#63728A;
+  --line:#E1E7F0;
+  --white:#FFFFFF;
+  --gold:#C9A55C;
+  --gold-deep:#A8843D;
+  --gold-soft:#EBDAB5;
+  --green:#1B8A5A;
+  --green-soft:#E8F5EE;
+  --red:#C0533F;
+  --red-soft:#FBECEA;
+  --serif:'Noto Serif KR','Nanum Myeongjo','Batang',serif;
+  --sans:'Noto Sans KR','Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+html{-webkit-text-size-adjust:100%}
+body.kiosk-body{
+  margin:0;font-family:var(--sans);color:#EAF1FB;line-height:1.5;
+  background:
+    radial-gradient(1100px 600px at 15% -10%,rgba(44,78,128,.65),transparent 60%),
+    radial-gradient(900px 600px at 100% 110%,rgba(201,165,92,.16),transparent 55%),
+    linear-gradient(165deg,#0C1D38 0%,#0F2342 45%,#081426 100%);
+  min-height:100vh;min-height:100dvh;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;overflow-x:hidden;
+}
+img{max-width:100%;display:block}
+button,input{font:inherit;color:inherit}
+h1,h2,p{margin:0}
+a{color:inherit;text-decoration:none}
+
+.kiosk-shell{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+
+/* ---------- Header ---------- */
+.k-header{
+  display:flex;align-items:center;gap:14px;padding:16px 24px 10px;max-width:1480px;width:100%;margin:0 auto;
+}
+.k-brand{display:flex;align-items:center;gap:12px}
+.k-brand-mark{
+  width:50px;height:50px;border-radius:50%;flex:none;display:grid;place-items:center;padding:5px;
+  border:2px solid rgba(201,165,92,.75);background:rgba(255,255,255,.06);
+}
+.k-brand-mark img{width:34px;height:34px;object-fit:contain}
+.k-brand-text{display:flex;align-items:center;gap:10px}
+.k-brand-text strong{font-family:var(--serif);font-size:24px;font-weight:900;letter-spacing:.02em;color:#fff}
+.k-brand-text em{
+  font-style:normal;font-size:12.5px;font-weight:800;letter-spacing:.08em;color:var(--gold-soft);
+  border:1px solid rgba(235,218,181,.55);border-radius:999px;padding:3px 11px;background:rgba(201,165,92,.12);
+}
+.k-clock{margin-left:auto;font-size:15px;font-weight:700;color:var(--gold-soft);letter-spacing:.02em;white-space:nowrap}
+.k-lock-btn{
+  display:inline-flex;align-items:center;gap:6px;border:1.5px solid rgba(235,218,181,.4);background:rgba(255,255,255,.07);
+  color:var(--gold-soft);border-radius:14px;padding:9px 14px;font-family:var(--sans);font-size:14px;font-weight:800;cursor:pointer;
+  transition:background .2s;
+}
+.k-lock-btn:hover{background:rgba(255,255,255,.14)}
+.k-lock-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- 사범님 PIN 잠금 화면 ---------- */
+.k-gate{flex:1;display:grid;place-items:center;padding:24px}
+.k-gate-card{
+  width:min(92vw,460px);background:#fff;color:var(--ink);border-radius:30px;padding:38px 32px 30px;text-align:center;
+  box-shadow:0 30px 70px rgba(0,0,0,.45);border:1px solid rgba(201,165,92,.45);position:relative;overflow:hidden;
+}
+.k-gate-card::after{content:"珍";position:absolute;right:-10px;bottom:-44px;font-family:var(--serif);font-size:150px;font-weight:900;color:rgba(15,35,66,.05);pointer-events:none;line-height:1}
+.k-gate-mark{
+  width:78px;height:78px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;padding:8px;
+  background:var(--navy);border:2px solid var(--gold);
+}
+.k-gate-mark img{width:52px;height:52px;object-fit:contain}
+.k-gate-eyebrow{font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--gold-deep);position:relative;z-index:1}
+.k-gate-card h1{font-family:var(--serif);font-size:30px;font-weight:900;color:var(--navy);margin-top:6px;letter-spacing:-.01em;position:relative;z-index:1}
+.k-gate-desc{font-size:14px;color:var(--muted);font-weight:600;line-height:1.65;margin-top:10px;position:relative;z-index:1}
+.k-gate-desc b{color:var(--navy)}
+.k-gate-form{display:flex;gap:8px;margin-top:22px;position:relative;z-index:1}
+.k-gate-form input{
+  flex:1;min-width:0;border:2px solid var(--line);border-radius:16px;background:#FAFBFE;padding:16px 16px;
+  font-size:20px;font-weight:800;letter-spacing:.3em;text-align:center;color:var(--navy);outline:none;font-family:var(--sans);
+}
+.k-gate-form input:focus{border-color:var(--navy-500);background:#fff;box-shadow:0 0 0 4px rgba(44,78,128,.12)}
+.k-gate-form input::placeholder{letter-spacing:0;font-weight:600;font-size:15px;color:var(--muted)}
+.k-gate-btn{
+  flex:none;border:0;border-radius:16px;padding:0 24px;background:var(--navy);color:#fff;font-family:var(--sans);
+  font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 8px 18px rgba(15,35,66,.28);
+}
+.k-gate-btn:hover{background:var(--navy-700)}
+.k-gate-btn:disabled{opacity:.6;cursor:default}
+.k-gate-msg{margin-top:12px;font-size:13.5px;font-weight:700;color:var(--red);background:var(--red-soft);border-radius:12px;padding:10px 12px;position:relative;z-index:1}
+.k-gate-link{display:inline-block;margin-top:18px;font-size:13px;font-weight:700;color:var(--muted);position:relative;z-index:1}
+.k-gate-link:hover{color:var(--navy)}
+
+/* ---------- 메인 (좌: 키패드 / 우: 이름 검색) ---------- */
+.k-main{
+  flex:1;display:grid;grid-template-columns:minmax(340px,1.05fr) minmax(320px,1fr);gap:18px;
+  padding:10px 24px 26px;max-width:1480px;width:100%;margin:0 auto;align-items:stretch;min-height:0;
+}
+.k-left,.k-right{
+  background:rgba(255,255,255,.055);border:1px solid rgba(235,218,181,.18);border-radius:30px;padding:22px;
+  display:flex;flex-direction:column;min-height:0;
+}
+.k-display{text-align:center;padding:4px 0 14px}
+.k-display-label{font-size:13px;font-weight:800;letter-spacing:.2em;color:var(--gold-soft)}
+.k-dots{display:flex;justify-content:center;gap:16px;margin:14px 0 10px}
+.k-dots i{
+  width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(235,218,181,.45);
+  transition:background .15s,border-color .15s,transform .15s;
+}
+.k-dots i.on{background:var(--gold);border-color:var(--gold);transform:scale(1.08);box-shadow:0 0 0 5px rgba(201,165,92,.18)}
+.k-dots.shake{animation:kShake .4s}
+@keyframes kShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+.k-display-msg{font-size:16px;font-weight:700;color:#CFDDEF;min-height:24px;line-height:1.4}
+
+.k-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;flex:1;align-content:stretch;min-height:0}
+.k-keypad button{
+  border:0;border-radius:22px;background:#fff;color:var(--navy);font-family:var(--sans);font-size:clamp(30px,5.2vh,42px);font-weight:900;
+  min-height:clamp(64px,10.5vh,104px);cursor:pointer;box-shadow:0 8px 0 rgba(0,0,0,.22),0 14px 24px rgba(0,0,0,.2);
+  transition:transform .08s,box-shadow .08s,background .15s;display:grid;place-items:center;user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.k-keypad button:hover{background:#F4F7FC}
+.k-keypad button:active{transform:translateY(5px);box-shadow:0 3px 0 rgba(0,0,0,.22),0 6px 12px rgba(0,0,0,.2)}
+.k-keypad button.k-key-sub{
+  background:rgba(255,255,255,.11);color:var(--gold-soft);font-size:clamp(15px,2.2vh,19px);font-weight:800;
+  box-shadow:0 6px 0 rgba(0,0,0,.16);border:1px solid rgba(235,218,181,.3);
+}
+.k-keypad button.k-key-sub:hover{background:rgba(255,255,255,.17)}
+.k-keypad button.k-key-sub:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.16)}
+
+.k-search-box{display:flex;flex-direction:column;gap:10px}
+.k-class-chips{display:flex;flex-wrap:wrap;gap:7px}
+.k-chip{
+  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#DFE8F5;border-radius:999px;
+  padding:8px 14px;font-family:var(--sans);font-size:14px;font-weight:800;cursor:pointer;transition:background .18s,color .18s,border-color .18s;
+}
+.k-chip b{font-weight:800;opacity:.7;font-size:12px;margin-left:2px}
+.k-chip:hover{background:rgba(255,255,255,.15)}
+.k-chip.on{background:var(--gold);border-color:var(--gold);color:#2E2105}
+.k-chip.on b{opacity:.85}
+.k-search-box input{
+  width:100%;border:1.5px solid rgba(235,218,181,.32);border-radius:16px;background:rgba(255,255,255,.95);
+  padding:14px 16px;font-size:17px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans);
+}
+.k-search-box input::placeholder{color:#7C8AA0;font-weight:600;font-size:15px}
+.k-search-box input:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(201,165,92,.2);background:#fff}
+
+.k-roster{margin-top:12px;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
+.k-stu{
+  display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:18px;background:#fff;color:var(--navy);
+  padding:11px 14px;text-align:left;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18);transition:transform .12s,box-shadow .15s;flex:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.k-stu:hover{box-shadow:0 8px 20px rgba(0,0,0,.26);transform:translateY(-1px)}
+.k-stu:active{transform:scale(.99)}
+.k-stu-avatar{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--navy);color:var(--gold-soft);font-family:var(--serif);font-size:20px;font-weight:900}
+.k-stu-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.k-stu-info strong{font-size:19px;font-weight:800;color:var(--navy);letter-spacing:-.01em;line-height:1.25}
+.k-stu-info small{font-size:12.5px;font-weight:600;color:var(--muted)}
+.k-stu-status{flex:none;font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;background:#EEF1F6;color:var(--muted);white-space:nowrap}
+.k-stu-status.in{background:#E3EEFB;color:#1B5E9C}
+.k-stu-status.out{background:var(--green-soft);color:#166A45}
+.k-stu-go{flex:none;font-size:13px;font-weight:800;color:var(--gold-deep);white-space:nowrap}
+.k-roster-empty{font-size:14px;font-weight:600;color:#B9C8DC;text-align:center;padding:26px 8px}
+.k-roster-hint{font-size:12px;font-weight:600;color:#A9BBD2;margin-top:10px;text-align:center}
+
+/* ---------- 확인 오버레이 ---------- */
+.k-confirm{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(6,13,25,.74);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+.k-confirm-card{
+  width:min(92vw,470px);background:#fff;color:var(--ink);border-radius:30px;padding:28px 26px 24px;text-align:center;
+  box-shadow:0 30px 70px rgba(0,0,0,.5);animation:kPop .2s ease;
+}
+@keyframes kPop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+.k-confirm-eyebrow{font-size:11px;font-weight:800;letter-spacing:.2em;color:var(--gold-deep)}
+.k-confirm-avatar{width:78px;height:78px;margin:12px auto 10px;border-radius:50%;display:grid;place-items:center;background:var(--navy);color:var(--gold-soft);font-family:var(--serif);font-size:32px;font-weight:900;border:2px solid var(--gold)}
+.k-confirm-card h2{font-family:var(--serif);font-size:30px;font-weight:900;color:var(--navy);line-height:1.25;letter-spacing:-.01em}
+.k-confirm-sub{font-size:14px;font-weight:600;color:var(--muted);margin-top:4px}
+.k-confirm-action{font-size:30px;font-weight:900;color:var(--navy);margin-top:14px;letter-spacing:-.01em}
+.k-confirm-action.in{color:#1B5E9C}
+.k-confirm-action.out{color:var(--green)}
+.k-confirm-action.done{color:var(--gold-deep);font-size:24px}
+.k-confirm-btns{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:20px}
+.k-confirm-btns button{border:0;border-radius:18px;height:64px;font-family:var(--sans);font-size:19px;font-weight:800;cursor:pointer}
+.k-btn-cancel{background:#EEF2F8;color:var(--muted)}
+.k-btn-cancel:hover{background:#E3E9F2}
+.k-btn-ok{background:var(--navy);color:#fff;box-shadow:0 10px 22px rgba(15,35,66,.3)}
+.k-btn-ok:hover{background:var(--navy-700)}
+.k-btn-ok:disabled{opacity:.6;cursor:default}
+
+/* ---------- 완료 배너 (화면 가득) ---------- */
+.k-done{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;text-align:center;
+  background:
+    radial-gradient(900px 560px at 50% 0%,rgba(44,78,128,.85),transparent 62%),
+    linear-gradient(165deg,#17325C 0%,#0F2342 50%,#081426 100%);
+  animation:kFade .22s ease;
+}
+@keyframes kFade{from{opacity:0}to{opacity:1}}
+.k-done-inner{animation:kPop .28s ease}
+.k-done-mark{
+  width:126px;height:126px;margin:0 auto 26px;border-radius:50%;display:grid;place-items:center;
+  font-family:var(--serif);font-size:60px;font-weight:900;color:var(--gold-soft);
+  border:3px solid var(--gold);background:rgba(255,255,255,.05);box-shadow:0 0 0 12px rgba(201,165,92,.1),0 24px 50px rgba(0,0,0,.35);
+  animation:kPulse 1.6s ease-in-out infinite;
+}
+@keyframes kPulse{0%,100%{box-shadow:0 0 0 12px rgba(201,165,92,.1),0 24px 50px rgba(0,0,0,.35)}50%{box-shadow:0 0 0 22px rgba(201,165,92,.06),0 24px 50px rgba(0,0,0,.35)}}
+.k-done h1{font-family:var(--serif);font-size:clamp(34px,6.4vw,66px);font-weight:900;color:#fff;line-height:1.25;letter-spacing:-.01em;text-shadow:0 6px 26px rgba(0,0,0,.35)}
+.k-done p{font-size:clamp(17px,2.4vw,24px);font-weight:700;color:var(--gold-soft);margin-top:16px}
+
+/* ---------- 토스트 ---------- */
+.k-toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);z-index:80;opacity:0;pointer-events:none;
+  background:rgba(8,16,30,.94);color:#fff;border:1px solid rgba(235,218,181,.4);border-radius:999px;padding:12px 20px;
+  font-size:14.5px;font-weight:700;transition:opacity .2s,transform .2s;max-width:90vw;text-align:center;
+}
+.k-toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- 작은 화면(휴대폰 · 세로 태블릿) ---------- */
+@media (max-width: 900px){
+  .k-header{padding:12px 16px 6px}
+  .k-brand-text strong{font-size:19px}
+  .k-brand-mark{width:42px;height:42px;padding:4px}
+  .k-brand-mark img{width:28px;height:28px}
+  .k-clock{font-size:12.5px}
+  .k-main{grid-template-columns:1fr;padding:8px 14px 22px;gap:14px}
+  .k-left,.k-right{padding:16px;border-radius:24px}
+  .k-right{max-height:44vh}
+  .k-keypad button{border-radius:18px;min-height:clamp(58px,9.5vh,86px)}
+  .k-confirm-avatar{width:64px;height:64px;font-size:26px}
+  .k-confirm-card h2{font-size:25px}
+  .k-confirm-action{font-size:25px}
+  .k-confirm-btns button{height:56px;font-size:17px}
+}
+@media (max-height: 520px) and (orientation: landscape){
+  .k-header{padding-top:8px;padding-bottom:2px}
+  .k-main{padding-bottom:12px}
+  .k-display{padding-bottom:6px}
+  .k-dots{margin:6px 0}
+  .k-dots i{width:18px;height:18px}
+}

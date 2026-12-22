@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>진성검도관 셀프 출결</title>
+<meta name="description" content="진성검도관 도장 입구 셀프 출결 태블릿 — 4자리 출결번호로 등원·하원을 바로 처리하고 학부모님께 알림을 보냅니다.">
+<meta name="theme-color" content="#0F2342">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="진성검도관 셀프출결">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="assets/jinseong-mark-navy.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/kiosk.css">
+</head>
+<body class="kiosk-body">
+<div class="kiosk-shell" id="kioskShell">
+
+  <header class="k-header">
+    <div class="k-brand">
+      <span class="k-brand-mark"><img src="assets/jinseong-mark-white.png" alt="진성검도관 珍"></span>
+      <span class="k-brand-text">
+        <strong>진성검도관</strong>
+        <em>셀프 출결</em>
+      </span>
+    </div>
+    <span class="k-clock" id="kClock"></span>
+    <button type="button" class="k-lock-btn" id="kLockBtn" hidden aria-label="화면 잠금">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.4"/></svg>
+      <span>잠금</span>
+    </button>
+  </header>
+
+  <!-- ===== 사범님 PIN 잠금 화면 ===== -->
+  <section class="k-gate" id="kGate" aria-label="사범님 PIN 확인">
+    <div class="k-gate-card">
+      <span class="k-gate-mark"><img src="assets/jinseong-mark-white.png" alt="진성검도관 珍"></span>
+      <p class="k-gate-eyebrow">JINSEONG KENDO · SELF CHECK-IN</p>
+      <h1>사범님 PIN 확인</h1>
+      <p class="k-gate-desc">도장 입구에 설치된 <b>셀프 출결 태블릿</b>입니다.<br>사범님 PIN을 입력하면 화면이 열립니다.</p>
+      <form class="k-gate-form" id="kGateForm" novalidate>
+        <input type="password" id="kGatePin" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="사범님 PIN" autocomplete="off" aria-label="사범님 PIN">
+        <button type="submit" class="k-gate-btn">열기</button>
+      </form>
+      <p class="k-gate-msg" id="kGateMsg" role="alert" hidden></p>
+      <a class="k-gate-link" href="app.html">← 학부모·관원 앱으로</a>
+    </div>
+  </section>
+
+  <!-- ===== 셀프 출결 메인 ===== -->
+  <main class="k-main" id="kMain" hidden>
+    <section class="k-left" aria-label="출결번호 입력">
+      <div class="k-display">
+        <span class="k-display-label">출결번호 4자리</span>
+        <div class="k-dots" id="kDots" aria-label="입력한 번호"><i></i><i></i><i></i><i></i></div>
+        <p class="k-display-msg" id="kDisplayMsg" aria-live="polite">번호를 누르면 등원·하원이 처리됩니다</p>
+      </div>
+      <div class="k-keypad" id="kKeypad" role="group" aria-label="숫자 키패드">
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" data-key="clear" class="k-key-sub">지우기</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key="back" class="k-key-sub" aria-label="한 글자 지우기">⌫</button>
+      </div>
+    </section>
+
+    <aside class="k-right" aria-label="이름으로 찾기">
+      <div class="k-search-box">
+        <div class="k-class-chips" id="kClassChips" role="tablist" aria-label="부별 빠른 선택"></div>
+        <input type="search" id="kSearchInput" placeholder="이름으로 찾기 (번호를 잊었어요)" autocomplete="off" aria-label="관원 이름 검색">
+      </div>
+      <div class="k-roster" id="kRoster"></div>
+      <p class="k-roster-hint">이름을 누르면 확인 후 바로 등원·하원을 처리할 수 있어요.</p>
+    </aside>
+  </main>
+
+  <!-- ===== 출결 확인 오버레이 ===== -->
+  <div class="k-confirm" id="kConfirm" hidden>
+    <div class="k-confirm-card" role="dialog" aria-modal="true" aria-labelledby="kConfirmName">
+      <p class="k-confirm-eyebrow">출결 확인</p>
+      <span class="k-confirm-avatar" id="kConfirmAvatar">은</span>
+      <h2 id="kConfirmName">김도은</h2>
+      <p class="k-confirm-sub" id="kConfirmSub">유초등부 · 초3</p>
+      <p class="k-confirm-action in" id="kConfirmAction">등원 완료</p>
+      <div class="k-confirm-btns">
+        <button type="button" class="k-btn-cancel" id="kConfirmCancel">취소</button>
+        <button type="button" class="k-btn-ok" id="kConfirmOk">등원 완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 완료 배너 ===== -->
+  <div class="k-done" id="kDone" hidden>
+    <div class="k-done-inner" role="status" aria-live="assertive">
+      <div class="k-done-mark" id="kDoneMark">珍</div>
+      <h1 id="kDoneTitle"></h1>
+      <p id="kDoneSub"></p>
+    </div>
+  </div>
+
+  <div class="k-toast" id="kToast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<script src="js/kiosk.js"></script>
+</body>
+</html>

@@ -17,6 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
 <div class="app-shell" id="appShell">
@@ -100,6 +101,9 @@
       </article>
 
       <article class="card today-card" id="todayCard"></article>
+
+      <!-- 초등부 차량 이용 관원: 오늘 도장 차량 (차량 탑승/직접 등하원 · 실시간 차량 위치) -->
+      <article class="card shuttle-card" id="shuttleCard" hidden></article>
 
       <!-- 성인부 관원: 다음 승단·승급 심사 일정 카드 (자동 표시) -->
       <article class="card exam-card" id="adultExamCard" hidden></article>
@@ -289,6 +293,12 @@
       </div>
       <p class="view-desc">등원·하원을 처리하면 학부모 화면에 즉시 반영됩니다. 수련앨범 사진·영상 업로드와 홈페이지로 접수된 문의 확인도 여기서 합니다.</p>
 
+      <a class="kiosk-link-btn" href="kiosk.html" target="_blank" rel="noopener">
+        <span class="kl-ic" aria-hidden="true">📱</span>
+        <span class="kl-text"><strong>셀프 출결 태블릿 열기 (kiosk.html)</strong><small>도장 입구에 둔 태블릿에서 관원이 4자리 번호로 직접 등·하원</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
+
       <article class="card admin-lock" id="adminLock">
         <span class="lock-ic">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.4"/></svg>
@@ -307,6 +317,15 @@
       <div class="admin-summary" id="adminSummary"></div>
 
       <div class="roster" id="adminRoster"></div>
+
+      <article class="card admin-shuttle-card" id="adminShuttleCard">
+        <div class="seg-head">
+          <h2>🚌 오늘 차량 탑승 명단</h2>
+          <span class="seg-sub" id="adminShuttleDate"></span>
+        </div>
+        <div class="shuttle-drive" id="shuttleDriveBar"></div>
+        <div class="shuttle-roster" id="adminShuttleRoster"></div>
+      </article>
 
       <article class="card add-kid-card">
         <div class="seg-head">
@@ -368,6 +387,26 @@
               <span id="akPhoneLabel">학부모 연락처 <em>선택</em></span>
               <input type="tel" id="akPhone" placeholder="010-0000-0000" autocomplete="off" maxlength="20">
             </label>
+          </div>
+          <div class="shuttle-fields">
+            <label class="chk chk--shuttle"><input type="checkbox" id="akShuttleUse"><span>🚌 차량 이용 (초등부)</span></label>
+            <div class="field-row">
+              <label class="field">
+                <span>차량 권역</span>
+                <select id="akShuttleRoute">
+                  <option value="">선택 안 함</option>
+                  <option value="매곡동">매곡동</option>
+                  <option value="예술고 앞 힐스테이트">예술고 앞 힐스테이트</option>
+                  <option value="용봉동">용봉동</option>
+                  <option value="일곡동">일곡동</option>
+                  <option value="기타">기타</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>탑승 장소 메모 <em>선택</em></span>
+                <input type="text" id="akShuttleStop" placeholder="예) 매곡동 주공 정문" autocomplete="off" maxlength="60">
+              </label>
+            </div>
           </div>
           <button type="submit" class="btn btn-navy btn-block">관원 등록</button>
           <p class="auth-msg" id="addKidMsg" hidden></p>
@@ -588,6 +627,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
 <script src="js/app.js"></script>
 </body>
