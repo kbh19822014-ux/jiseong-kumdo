@@ -2215,6 +2215,15 @@ begin
         class_time = case when rq.req_type in ('time','both') and rq.new_class_time is not null then rq.new_class_time else s.class_time end,
         updated_at = now()
       where s.id = rq.student_id;
+      -- 고정으로 바꾼 항목의 오늘만 임시값은 정리한다
+      update public.shuttle_daily sd set
+        temp_route = case when rq.req_type in ('stop','both') then null else sd.temp_route end,
+        temp_stop = case when rq.req_type in ('stop','both') then null else sd.temp_stop end,
+        temp_stop_lat = case when rq.req_type in ('stop','both') then null else sd.temp_stop_lat end,
+        temp_stop_lng = case when rq.req_type in ('stop','both') then null else sd.temp_stop_lng end,
+        temp_class_time = case when rq.req_type in ('time','both') then null else sd.temp_class_time end,
+        updated_at = now()
+      where sd.ride_date = d and sd.student_id = rq.student_id;
     else
       -- 오늘만 임시 변경: 오늘 날짜 shuttle_daily 에만 반영 (students 기본값 유지)
       insert into public.shuttle_daily (ride_date, student_id, boarding, updated_at)
