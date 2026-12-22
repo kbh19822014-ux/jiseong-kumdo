@@ -108,6 +108,9 @@
       <!-- 성인부 관원: 다음 승단·승급 심사 일정 카드 (자동 표시) -->
       <article class="card exam-card" id="adultExamCard" hidden></article>
 
+      <!-- 성인부 유단자: 승단 조건(소요 연한 · 강습회) 자동 체크 -->
+      <article class="card dan-card" id="adultDanCard" hidden></article>
+
       <!-- ===== 등·하원 폰 알림 (PWA Web Push) ===== -->
       <article class="card push-card" id="pushCard">
         <div class="push-row">
@@ -377,6 +380,10 @@
                 <option value="2단">2단</option>
                 <option value="3단">3단</option>
                 <option value="4단">4단</option>
+                <option value="5단">5단</option>
+                <option value="6단">6단</option>
+                <option value="7단">7단</option>
+                <option value="8단">8단</option>
               </select>
             </label>
           </div>
@@ -390,6 +397,10 @@
               <input type="tel" id="akPhone" placeholder="010-0000-0000" autocomplete="off" maxlength="20">
             </label>
           </div>
+          <label class="field">
+            <span id="akStudentPhoneLabel">아이 연락처 <em>선택 — 아이가 휴대폰이 있는 경우</em></span>
+            <input type="tel" id="akStudentPhone" placeholder="010-0000-0000" autocomplete="off" maxlength="20">
+          </label>
           <div class="shuttle-fields">
             <label class="chk chk--shuttle"><input type="checkbox" id="akShuttleUse"><span>🚌 차량 이용 (초등부)</span></label>
             <div class="field-row">
@@ -621,6 +632,44 @@
             <p id="modalComment"></p>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= DAN INFO MODAL (성인부 유단자: 단증일 · 강습회 기록) ================= -->
+  <div class="modal" id="danModal" hidden>
+    <div class="modal-backdrop" data-dan-close="1"></div>
+    <div class="modal-sheet dan-sheet" role="dialog" aria-modal="true" aria-labelledby="danModalTitle">
+      <button class="modal-close" type="button" id="danModalClose" aria-label="닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="modal-body dan-modal-body">
+        <p class="view-eyebrow">DAN PROMOTION</p>
+        <h3 id="danModalTitle">내 단증일 · 강습회 기록</h3>
+        <p class="dan-modal-sub" id="danModalSub"></p>
+        <form id="danForm" novalidate>
+          <label class="field">
+            <span>현재 단증 취득일 <em>단증에 적힌 취득일</em></span>
+            <input type="date" id="danDateInput">
+          </label>
+          <label class="field">
+            <span>최근 4년 정규 강습회 이수 횟수 <em>0~4회</em></span>
+            <select id="danCountInput">
+              <option value="0">0회</option>
+              <option value="1">1회</option>
+              <option value="2">2회</option>
+              <option value="3">3회</option>
+              <option value="4">4회</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>강습회 수료 메모 <em>연도·반기</em></span>
+            <input type="text" id="danNotesInput" maxlength="200" placeholder="예) 2025 하반기, 2026 상반기" autocomplete="off">
+          </label>
+          <p class="dan-modal-rule">대한검도회 기준 · 5단 이상 중앙심사는 최근 4년간 정규 강습회 <b>2회 이상</b> 수료해야 합니다. (연 최대 2회 — 상반기 1~6월 1회 · 하반기 7~12월 1회만 인정)</p>
+          <button type="submit" class="btn btn-navy btn-block" id="danSaveBtn">저장</button>
+          <p class="auth-msg" id="danFormMsg" hidden></p>
+        </form>
       </div>
     </div>
   </div>

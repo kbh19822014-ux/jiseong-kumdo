@@ -77,7 +77,7 @@
   var DEMO_KID_ORDER = KID_ORDER.slice();
 
   /* =============== 급수/단수 · 수련 레벨 · 칭찬 스티커 · 검도 장비 =============== */
-  var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단'];
+  var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단', '5단', '6단', '7단', '8단'];
   var LEVEL_NAMES = ['초심자', '수련생', '검객', '사범후보', '명인'];
   var PRAISE_REASONS = ['예의바른 인사', '큰 목소리 기합', '기본기 자세', '정리정돈'];
   var TAB_LABEL = { home: '홈', schedule: '일정안내', mission: '장비·미션', album: '수련앨범', admin: '사범님' };
@@ -336,8 +336,92 @@
   function nextRank(r) {
     var i = RANK_OPTIONS.indexOf(r);
     if (i < 0) return '5급';
-    if (i >= RANK_OPTIONS.length - 1) return '5단';
+    if (i >= RANK_OPTIONS.length - 1) return r;
     return RANK_OPTIONS[i + 1];
+  }
+  function phoneDigits(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+  function phoneFmt(s) {
+    var d = phoneDigits(s);
+    if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d;
+  }
+
+  /* =============== 성인부 승단 조건 (대한검도회 기준) =============== */
+  /* 소요 연한: 초단→2단 1년 · 2단→3단 2년 · 3단→4단 3년 · 4단→5단 4년 · 5단→6단 5년 · 6단→7단 6년 · 7단→8단 10년 */
+  var DAN_PROMO_YEARS = { '2단': 1, '3단': 2, '4단': 3, '5단': 4, '6단': 5, '7단': 6, '8단': 10 };
+  var DAN_WORKSHOP_GOAL = 5;   // 5단 이상 중앙심사 대상: 최근 4년 정규 강습회 2회 이상(반기 1회)
+  var DAN_WORKSHOP_NEED = 2;
+  function danNumOf(rank) {
+    var r = String(rank || '').trim();
+    if (r === '초단') return 1;
+    var m = /^([1-8])단$/.exec(r);
+    return m ? Number(m[1]) : 0;
+  }
+  function nextDanGoal(rank) {
+    var n = danNumOf(rank);
+    if (!n || n >= 8) return null;
+    return (n + 1) + '단';
+  }
+  function addYearsDate(d, years) { return new Date(d.getFullYear() + years, d.getMonth(), d.getDate()); }
+  function ymdBetween(from, to) {
+    var y = to.getFullYear() - from.getFullYear();
+    var m = to.getMonth() - from.getMonth();
+    var d = to.getDate() - from.getDate();
+    if (d < 0) { m -= 1; d += new Date(to.getFullYear(), to.getMonth(), 0).getDate(); }
+    if (m < 0) { y -= 1; m += 12; }
+    return { y: y, m: m, d: d };
+  }
+  function ymdText(p) {
+    if (p.y > 0 && p.m > 0) return p.y + '년 ' + p.m + '개월';
+    if (p.y > 0) return p.y + '년';
+    if (p.m > 0) return p.m + '개월';
+    return Math.max(0, p.d) + '일';
+  }
+  function computeDanStatus(rank, acquiredAt, workshopCount) {
+    var n = danNumOf(rank);
+    if (!n) return { applicable: false };
+    var wc = Math.max(0, Math.min(4, parseInt(workshopCount, 10) || 0));
+    var goal = nextDanGoal(rank);
+    if (!goal) {
+      return { applicable: true, maxed: true, cur: rank, curNum: n, goal: null, goalNum: 0, years: 0,
+        hasDate: !!acquiredAt, acquired: acquiredAt || '', metPeriod: true, periodPct: 100, periodText: n + '단은 최고 단수입니다.',
+        elapsedText: '', dday: null, wsRequired: false, wc: wc, wMet: true, ready: false, missing: [] };
+    }
+    var years = DAN_PROMO_YEARS[goal] || 0;
+    var goalNum = danNumOf(goal);
+    var wsRequired = goalNum >= DAN_WORKSHOP_GOAL;
+    var wMet = wc >= DAN_WORKSHOP_NEED;
+    var today = todayDate();
+    var hasDate = !!acquiredAt;
+    var metPeriod = false, periodPct = 0, periodText = '', dday = null, elapsedText = '';
+    if (hasDate) {
+      var acq = parseISO(acquiredAt);
+      var due = addYearsDate(acq, years);
+      elapsedText = ymdText(ymdBetween(acq, today));
+      metPeriod = today.getTime() >= due.getTime();
+      if (metPeriod) {
+        periodPct = 100;
+        periodText = elapsedText + ' 경과 · 필요 ' + years + '년 · ✅ 소요 연한 충족!';
+      } else {
+        var total = Math.max(1, due.getTime() - acq.getTime());
+        periodPct = Math.max(0, Math.min(100, Math.round((today.getTime() - acq.getTime()) / total * 100)));
+        dday = Math.round((due.getTime() - today.getTime()) / 86400000);
+        periodText = years + '년 중 ' + elapsedText + ' 경과 · D-' + dday;
+      }
+    } else {
+      periodText = '단증 취득일을 입력하면 소요 연한을 계산해 드려요';
+    }
+    var missing = [];
+    if (!hasDate) missing.push('단증 취득일 입력');
+    else if (!metPeriod) missing.push('소요 연한 D-' + dday);
+    if (wsRequired && !wMet) missing.push('강습회 ' + Math.max(0, DAN_WORKSHOP_NEED - wc) + '회 더 필요');
+    var ready = hasDate && metPeriod && (!wsRequired || wMet);
+    return {
+      applicable: true, maxed: false, cur: rank, curNum: n, goal: goal, goalNum: goalNum, years: years,
+      hasDate: hasDate, acquired: acquiredAt || '', metPeriod: metPeriod, periodPct: periodPct, periodText: periodText,
+      elapsedText: elapsedText, dday: dday, wsRequired: wsRequired, wc: wc, wMet: wMet, ready: ready, missing: missing
+    };
   }
   function kidLineName(kidId) {
     var k = KIDS[kidId];
@@ -639,6 +723,7 @@
     if (kidIsAdult(state.activeKid)) {
       renderAdultHome(kid, att, todayLabel);
       renderAdultExamCard();
+      renderAdultDanCard();
       renderAttendance();
       renderShuttleCard();
       return;
@@ -701,8 +786,140 @@
     $('#todayCard').innerHTML = html;
 
     renderAdultExamCard();
+    renderAdultDanCard();
     renderAttendance();
     renderShuttleCard();
+  }
+
+  /* =============== 홈: 성인부 유단자 승단 조건(소요 연한 · 강습회) 체크 카드 =============== */
+  function danInfoOf(id) {
+    var k = KIDS[id] || {};
+    return { acquiredAt: k.danAcquiredAt || '', count: Number(k.workshopCount || 0), notes: k.workshopNotes || '' };
+  }
+  function danBadgeHTML(st) {
+    if (!st || !st.applicable) return '';
+    if (st.maxed) return '<span class="dan-badge is-none">최고 단수</span>';
+    if (st.ready) return '<span class="dan-badge ok">🎉 ' + (st.goalNum >= DAN_WORKSHOP_GOAL ? '중앙심사 응시 가능' : '승단 조건 충족') + '</span>';
+    return '<span class="dan-badge need">' + (st.missing.length ? ('조건 ' + st.missing.length + '개 남음') : '확인 필요') + '</span>';
+  }
+  function danResultText(st) {
+    if (st.maxed) return '최고 단수입니다. 다음 승단 심사가 없습니다.';
+    if (st.ready) return st.goalNum >= DAN_WORKSHOP_GOAL ? '🎉 중앙심사 응시 조건 충족!' : '🎉 승단 심사 조건 충족!';
+    return '아직 부족해요 — ' + (st.missing.join(' · ') || '기록을 확인해 주세요');
+  }
+  function danItemHTML(st, info) {
+    var periodDone = st.hasDate && st.metPeriod;
+    var wDone = !st.wsRequired || st.wMet;
+    var wPct = Math.max(0, Math.min(100, Math.round(st.wc / DAN_WORKSHOP_NEED * 100)));
+    var noteLine = info.notes
+      ? ('수료 메모: ' + esc(info.notes))
+      : (st.wsRequired ? '수료 메모가 아직 없습니다' : '강습회 조건은 5단 이상 중앙심사부터 적용돼요');
+    return '<div class="dan-item' + (periodDone ? ' is-done' : '') + '">' +
+        '<div class="dan-item-top">' +
+          '<span class="dan-label">📅 소요 연한 <small>단증 취득일부터 ' + st.years + '년</small></span>' +
+          '<span class="dan-val' + (periodDone ? ' ok' : '') + '">' + (periodDone ? '✅ 충족' : (st.hasDate ? 'D-' + st.dday : '미입력')) + '</span>' +
+        '</div>' +
+        '<div class="dan-bar"><i style="width:' + st.periodPct + '%"></i></div>' +
+        '<p class="dan-desc">' + esc(st.periodText) + '</p>' +
+      '</div>' +
+      '<div class="dan-item' + (st.wsRequired && wDone ? ' is-done' : '') + '">' +
+        '<div class="dan-item-top">' +
+          '<span class="dan-label">🥋 정규 강습회 <small>최근 4년 ' + DAN_WORKSHOP_NEED + '회 이상</small></span>' +
+          '<span class="dan-val' + (st.wsRequired && st.wMet ? ' ok' : '') + '">' + st.wc + ' / ' + DAN_WORKSHOP_NEED + '회' + (st.wsRequired ? (st.wMet ? ' ✅' : '') : '') + '</span>' +
+        '</div>' +
+        (st.wsRequired ? '<div class="dan-bar"><i style="width:' + wPct + '%"></i></div>' : '') +
+        '<p class="dan-desc">' + noteLine + '</p>' +
+        (st.wsRequired ? '<p class="dan-sub">연 최대 2회 — 상반기(1~6월) 1회 · 하반기(7~12월) 1회만 인정</p>' : '') +
+      '</div>';
+  }
+  function renderAdultDanCard() {
+    var box = $('#adultDanCard');
+    if (!box) return;
+    var id = state.activeKid;
+    if (!kidIsAdult(id) || !danNumOf(rankOf(id))) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    var info = danInfoOf(id);
+    var st = computeDanStatus(rankOf(id), info.acquiredAt, info.count);
+    var editLabel = (st.hasDate || info.count) ? '내 단증일 · 강습회 기록 수정' : '단증 취득일 입력하기';
+    var html = '<div class="dan-head">' +
+        '<div>' +
+          '<span class="dan-eyebrow">DAN PROMOTION · 승단 조건</span>' +
+          (st.maxed
+            ? '<h2 class="dan-title"><b>' + esc(st.cur) + '</b> 최고 단수</h2>'
+            : '<h2 class="dan-title"><b>' + esc(st.cur) + '</b><span class="dan-arrow">→</span><b class="is-goal">' + esc(st.goal) + '</b> 도전<small>' + (st.goalNum >= DAN_WORKSHOP_GOAL ? '중앙심사 · 춘계/추계 연 2회' : '승단 심사') + '</small></h2>') +
+        '</div>' +
+        danBadgeHTML(st) +
+      '</div>';
+    if (st.maxed) {
+      html += '<p class="dan-desc">' + esc(danResultText(st)) + '</p>';
+    } else {
+      html += danItemHTML(st, info) +
+        '<p class="dan-result ' + (st.ready ? 'ok' : 'need') + '">' + esc(danResultText(st)) + '</p>';
+    }
+    html += '<button type="button" class="btn btn-outline-navy btn-sm dan-edit-btn" data-dan-edit="1">' + esc(editLabel) + '</button>';
+    box.innerHTML = html;
+  }
+
+  /* ----- 성인부 유단자 본인: 단증일 · 강습회 기록 모달 ----- */
+  function danFormMsg(text) { var m = $('#danFormMsg'); if (m) { m.textContent = text || ''; m.hidden = !text; } }
+  function openDanModal() {
+    var m = $('#danModal');
+    if (!m) return;
+    var id = state.activeKid;
+    var k = KIDS[id];
+    if (!k) return;
+    var info = danInfoOf(id);
+    var cur = rankOf(id);
+    var st = computeDanStatus(cur, info.acquiredAt, info.count);
+    var sub = $('#danModalSub');
+    if (sub) sub.textContent = k.name + ' 관원님 · ' + cur + (st.goal ? (' → ' + st.goal + ' 도전 · 소요 연한 ' + st.years + '년') : ' (최고 단수)');
+    var di = $('#danDateInput');
+    if (di) { di.value = info.acquiredAt || ''; di.max = isoDate(todayDate()); }
+    var ci = $('#danCountInput'); if (ci) ci.value = String(Math.max(0, Math.min(4, info.count || 0)));
+    var ni = $('#danNotesInput'); if (ni) ni.value = info.notes || '';
+    danFormMsg('');
+    m.hidden = false;
+  }
+  function closeDanModal() { var m = $('#danModal'); if (m) m.hidden = true; }
+  function applyDanFieldsToKid(id, row) {
+    var acquired = (row && row.dan_acquired_at) || '';
+    var count = Number((row && row.workshop_count) || 0);
+    var notes = (row && row.workshop_notes) || '';
+    if (KIDS[id]) { KIDS[id].danAcquiredAt = acquired; KIDS[id].workshopCount = count; KIDS[id].workshopNotes = notes; }
+    (myChildren || []).forEach(function (c) {
+      if (c.id === id) { c.dan_acquired_at = acquired; c.workshop_count = count; c.workshop_notes = notes; }
+    });
+  }
+  function handleDanFormSubmit(e) {
+    e.preventDefault();
+    var id = state.activeKid;
+    var k = KIDS[id];
+    if (!k) return;
+    var dateVal = (($('#danDateInput') && $('#danDateInput').value) || '').trim();
+    var countVal = parseInt((($('#danCountInput') && $('#danCountInput').value) || '0'), 10);
+    if (isNaN(countVal) || countVal < 0 || countVal > 4) countVal = 0;
+    var notesVal = (($('#danNotesInput') && $('#danNotesInput').value) || '').trim();
+    if (dateVal && dateVal > isoDate(todayDate())) { danFormMsg('단증 취득일은 오늘 이후로 설정할 수 없습니다.'); return; }
+    danFormMsg('');
+    if (!realMode || !sb || !myChildren.length) { danFormMsg('실서버 로그인 후 저장할 수 있습니다.'); return; }
+    var btn = $('#danSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    var pinMode = PIN_SESSION && !authSession;
+    rpcCall('update_my_dan_info', {
+      p_student_id: id,
+      p_dan_acquired_at: dateVal || null,
+      p_workshop_count: countVal,
+      p_workshop_notes: notesVal || null,
+      p_pin_name: pinMode ? PIN_SESSION.name : null,
+      p_pin: pinMode ? PIN_SESSION.pin : null
+    }).then(function (row) {
+      if (row) applyDanFieldsToKid(id, row);
+      closeDanModal();
+      renderHome();
+      showToast(k.name + ' 승단 조건 기록 저장 완료');
+    }).catch(function (err) {
+      danFormMsg((err && err.message) || '저장에 실패했습니다.');
+    }).then(function () { if (btn) { btn.disabled = false; btn.textContent = '저장'; } });
   }
 
   /* =============== 홈: 성인부 관원 전용 =============== */
@@ -2442,6 +2659,8 @@
     return {
       id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
       initial: initialOf(r.name), rank: r.rank || '무급', student_pin: r.student_pin || '',
+      parent_name: r.parent_name || '', parent_phone: r.parent_phone || '', student_phone: r.student_phone || '',
+      dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
       shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '',
       status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
@@ -2518,6 +2737,42 @@
       }).join('');
       var adultRow = isAdultFields(s.clsName, s.grade);
       var rowSub = adultRow ? ('성인부 · ' + esc(s.rank) + ' · 관원 화면 연동') : (esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동');
+      var parentLabelTxt = adultRow ? '보호자/비상' : '학부모';
+      var studentLabelTxt = adultRow ? '관원(본인)' : '아이';
+      var pDigits = phoneDigits(s.parent_phone), sDigits = phoneDigits(s.student_phone);
+      var contactLinks = (pDigits
+          ? '<a class="rc-call" href="tel:' + esc(pDigits) + '">📞 ' + parentLabelTxt + ' ' + esc(phoneFmt(s.parent_phone)) + '</a>'
+          : '<span class="rc-none">' + parentLabelTxt + ' 연락처 없음</span>') +
+        (sDigits ? '<a class="rc-call is-student" href="tel:' + esc(sDigits) + '">📞 ' + studentLabelTxt + ' ' + esc(phoneFmt(s.student_phone)) + '</a>' : '');
+      var contactBlock = '<div class="roster-contact">' +
+        '<div class="rc-links">' + contactLinks + '</div>' +
+        '<div class="rc-edit">' +
+          '<label><span>' + parentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-parent="' + id + '" value="' + esc(s.parent_phone || '') + '" placeholder="' + parentLabelTxt + ' 연락처" maxlength="20" aria-label="' + esc(s.name) + ' ' + parentLabelTxt + ' 연락처"></label>' +
+          '<label><span>' + studentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-student="' + id + '" value="' + esc(s.student_phone || '') + '" placeholder="' + studentLabelTxt + ' 연락처" maxlength="20" aria-label="' + esc(s.name) + ' ' + studentLabelTxt + ' 연락처"></label>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-rc-save="' + id + '">연락처 저장</button>' +
+        '</div>' +
+      '</div>';
+      var danBlock = '';
+      if (adultRow && danNumOf(s.rank)) {
+        var dst = computeDanStatus(s.rank, s.dan_acquired_at, s.workshop_count);
+        var danCountOpts = [0, 1, 2, 3, 4].map(function (n) {
+          return '<option value="' + n + '"' + (Number(s.workshop_count || 0) === n ? ' selected' : '') + '>' + n + '회</option>';
+        }).join('');
+        var danBadge = dst.maxed ? '최고 단수'
+          : (dst.ready ? ('🎉 ' + (dst.goalNum >= DAN_WORKSHOP_GOAL ? '중앙심사 응시 조건 충족!' : '승단 심사 조건 충족!'))
+            : (dst.missing.length ? ('부족: ' + dst.missing.join(' · ')) : '확인 필요'));
+        danBlock = '<div class="roster-dan">' +
+          '<div class="roster-dan-head"><strong>🥋 승단 조건 <small>' + (dst.goal ? (esc(dst.cur) + ' → ' + esc(dst.goal) + ' · ' + dst.years + '년') : '최고 단수') + '</small></strong>' +
+            '<span class="dan-badge ' + (dst.ready ? 'ok' : (dst.maxed ? 'is-none' : 'need')) + '">' + esc(danBadge) + '</span></div>' +
+          '<div class="roster-dan-fields">' +
+            '<label><span>단증 취득일</span><input type="date" data-dan-date="' + id + '" value="' + esc(s.dan_acquired_at || '') + '" max="' + isoDate(todayDate()) + '"></label>' +
+            '<label><span>정규 강습회</span><select data-dan-count="' + id + '" aria-label="' + esc(s.name) + ' 강습회 이수 횟수">' + danCountOpts + '</select></label>' +
+          '</div>' +
+          '<input type="text" data-dan-notes="' + id + '" value="' + esc(s.workshop_notes || '') + '" placeholder="강습회 수료 메모 (예: 2025 하반기, 2026 상반기)" maxlength="200" aria-label="' + esc(s.name) + ' 강습회 메모">' +
+          '<p class="roster-dan-sum">' + esc(dst.periodText || '') + (dst.wsRequired ? (' · 강습회 ' + dst.wc + '/' + DAN_WORKSHOP_NEED + '회' + (dst.wMet ? ' ✅' : '')) : '') + '</p>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-dan-save="' + id + '">승단 조건 저장</button>' +
+        '</div>';
+      }
       return '<article class="roster-card is-linked" data-kid="' + id + '">' +
         '<div class="roster-head">' +
           '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
@@ -2534,6 +2789,7 @@
           '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
           '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
         '</div>' +
+        contactBlock +
         '<div class="roster-pin">' +
           '<label><span>간편번호<em>이름 + 4자리 로그인</em></span>' +
           '<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" data-pin="' + id + '" value="' + esc(s.student_pin || '') + '" placeholder="미설정" aria-label="' + esc(s.name) + ' 간편번호 4자리"></label>' +
@@ -2545,6 +2801,7 @@
           '<input type="text" data-sh-stop="' + id + '" value="' + esc(s.shuttle_stop || '') + '" placeholder="탑승 장소 메모" maxlength="60" aria-label="' + esc(s.name) + ' 탑승 장소 메모">' +
           '<button type="button" class="btn btn-ghost btn-sm" data-sh-save="' + id + '">저장</button>' +
         '</div>' +
+        danBlock +
         '<div class="roster-actions">' + actions + '</div>' +
         '<div class="sticker-give">' +
           '<select data-reason="' + id + '" aria-label="' + esc(s.name) + ' 칭찬 사유 선택">' + reasonOpts + '</select>' +
@@ -2588,7 +2845,61 @@
         });
       });
     });
+    $all('[data-rc-save]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-rc-save');
+        var pEl = roster.querySelector('[data-rc-parent="' + id + '"]');
+        var sEl = roster.querySelector('[data-rc-student="' + id + '"]');
+        saveStudentContact(id, {
+          parent_phone: pEl ? String(pEl.value || '').trim() : '',
+          student_phone: sEl ? String(sEl.value || '').trim() : ''
+        });
+      });
+    });
+    $all('[data-dan-save]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-dan-save');
+        var dEl = roster.querySelector('[data-dan-date="' + id + '"]');
+        var cEl = roster.querySelector('[data-dan-count="' + id + '"]');
+        var nEl = roster.querySelector('[data-dan-notes="' + id + '"]');
+        saveStudentDan(id, {
+          dan_acquired_at: dEl ? (dEl.value || null) : null,
+          workshop_count: cEl ? Number(cEl.value) : 0,
+          workshop_notes: nEl ? String(nEl.value || '').trim() : ''
+        });
+      });
+    });
     loadInstructorShuttle();
+  }
+
+  /* ----- 사범님 모드: 관원 연락처(학부모/보호자 · 아이/관원) 저장 ----- */
+  function saveStudentContact(kidId, patch) {
+    var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+    if (!rs) return;
+    if (patch.parent_phone && phoneDigits(patch.parent_phone).length < 9) { showToast('학부모/보호자 연락처를 다시 확인해 주세요'); return; }
+    if (patch.student_phone && phoneDigits(patch.student_phone).length < 9) { showToast('관원(아이/본인) 연락처를 다시 확인해 주세요'); return; }
+    rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: patch })
+      .then(function () {
+        var parts = [];
+        if (phoneDigits(patch.parent_phone)) parts.push('보호자 ' + phoneFmt(patch.parent_phone));
+        if (phoneDigits(patch.student_phone)) parts.push('관원 ' + phoneFmt(patch.student_phone));
+        showToast(rs.name + ' 연락처 저장됨' + (parts.length ? ' · ' + parts.join(' · ') : ' (비움)'));
+        return adminRefreshRoster();
+      })
+      .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
+  }
+
+  /* ----- 사범님 모드: 성인부 유단자 단증일 · 강습회 횟수 저장 ----- */
+  function saveStudentDan(kidId, patch) {
+    var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+    if (!rs) return;
+    rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: patch })
+      .then(function () {
+        showToast(rs.name + ' 승단 조건 저장됨' + (patch.dan_acquired_at ? ' · ' + patch.dan_acquired_at + ' 취득' : ''));
+        return adminRefreshRoster();
+      })
+      .then(reloadMyData)
+      .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
   }
 
   /* ----- 사범님 모드: 관원 차량 이용 설정 · 오늘 차량 탑승 명단 · 실시간 운행 ----- */
@@ -2685,8 +2996,12 @@
         '<div class="sh-rows">' + list.map(function (r) {
           var b = r.boarding || 'ride';
           var lbl = b === 'ride' ? '🚌 탑승 예정' : (b === 'pickup' ? '🚶 직접 등하원' : '오늘 안 탐');
-          var phone = String(r.phone || '').replace(/\D/g, '');
-          var tel = phone ? (phone.length === 11 ? phone.slice(0, 3) + '-' + phone.slice(3, 7) + '-' + phone.slice(7) : phone) : '';
+          var phone = phoneDigits(r.phone);
+          var sPhone = phoneDigits(r.student_phone);
+          var telHtml = '';
+          if (phone) telHtml += '<a href="tel:' + esc(phone) + '">📞 학부모 ' + esc(phoneFmt(r.phone)) + '</a>';
+          if (sPhone) telHtml += '<a class="is-student" href="tel:' + esc(sPhone) + '">📞 관원 ' + esc(phoneFmt(r.student_phone)) + '</a>';
+          if (!telHtml) telHtml = '<small>연락처 없음</small>';
           var hasTemp = !!(r.temp_route || r.temp_stop || r.temp_class_time);
           var orderTag = (r.stop_order != null) ? '<span class="sh-order">' + esc(String(r.stop_order)) + '번' + (r.eta_time ? ' · ' + esc(r.eta_time) : '') + '</span>' : '';
           var sub = [r.class_name, r.grade].filter(Boolean).join(' · ');
@@ -2694,7 +3009,7 @@
           return '<div class="sh-row">' +
             '<strong>' + esc(r.name) + '</strong>' +
             '<small>' + esc(sub) + '</small>' +
-            (tel ? '<a href="tel:' + esc(phone) + '">📞 ' + esc(tel) + '</a>' : '<small>연락처 없음</small>') +
+            telHtml +
             orderTag +
             (hasTemp ? '<span class="sh-temp">오늘만</span>' : '') +
             '<span class="sh-chip ' + b + '">' + lbl + '</span>' +
@@ -3128,7 +3443,8 @@
       class_time: ($('#akTime').value || '').trim(),
       rank: $('#akRank').value,
       parent_name: ($('#akParent').value || '').trim(),
-      parent_phone: ($('#akPhone').value || '').trim()
+      parent_phone: ($('#akPhone').value || '').trim(),
+      student_phone: ($('#akStudentPhone').value || '').trim()
     };
     if (pin) patch.student_pin = pin;
     patch.shuttle_use = !!($('#akShuttleUse') && $('#akShuttleUse').checked);
@@ -3167,8 +3483,12 @@
         grade.placeholder = '예) 초1';
       }
     }
-    if (parentLabel) parentLabel.innerHTML = adult ? '본인 이름 <em>선택</em>' : '학부모 이름 <em>선택</em>';
-    if (phoneLabel) phoneLabel.innerHTML = adult ? '연락처 <em>본인 또는 학부모</em>' : '학부모 연락처 <em>선택</em>';
+    if (parentLabel) parentLabel.innerHTML = adult ? '보호자 이름 <em>선택</em>' : '학부모 이름 <em>선택</em>';
+    if (phoneLabel) phoneLabel.innerHTML = adult ? '보호자/비상 연락처 <em>선택</em>' : '학부모 연락처 <em>선택</em>';
+    var studentPhoneLabel = $('#akStudentPhoneLabel');
+    if (studentPhoneLabel) studentPhoneLabel.innerHTML = adult
+      ? '관원(본인) 연락처 <em>선택 — 본인 휴대폰</em>'
+      : '아이 연락처 <em>선택 — 아이가 휴대폰이 있는 경우</em>';
     if (time) time.placeholder = adult ? '예) 20:00 – 21:30' : '예) 16:00 – 17:00';
   }
 
@@ -3257,12 +3577,17 @@
           (ev.entryFee > 0 ? '<span>참가비 합계 <b>' + feeSum.toLocaleString('ko-KR') + '원</b></span>' : '') + '</div>' +
       '</div>';
       var list = rows.length ? '<ul class="sag-rows">' + rows.map(function (r) {
-        var tel = String(r.phone || '').replace(/[^0-9+]/g, '');
+        var tel = phoneDigits(r.phone);
+        var stel = phoneDigits(r.student_phone);
+        var sagAdult = isAdultFields(r.class_name, r.grade);
+        var contactHtml = (tel ? '<a href="tel:' + esc(tel) + '">📞 ' + (sagAdult ? '보호자/비상 ' : '학부모 ') + esc(phoneFmt(r.phone)) + '</a>' : '') +
+          (stel ? '<a class="is-student" href="tel:' + esc(stel) + '">📞 ' + (sagAdult ? '관원(본인) ' : '관원 ') + esc(phoneFmt(r.student_phone)) + '</a>' : '');
+        if (!contactHtml) contactHtml = '연락처 없음';
         return '<li class="sag-row">' +
           '<div class="sag-who"><strong>' + esc(r.name) + '</strong>' +
             '<span class="sag-tag">' + esc(r.class_name || '') + (r.rank ? ' · ' + esc(r.rank) : '') + '</span>' +
             (r.lunch_requested ? '<span class="sag-lunch">🍱 도시락 신청</span>' : '') + '</div>' +
-          '<div class="sag-contact">' + (tel ? '<a href="tel:' + esc(tel) + '">' + esc(r.phone) + '</a>' : '연락처 없음') + '</div>' +
+          '<div class="sag-contact">' + contactHtml + '</div>' +
           (r.note ? '<div class="sag-note">' + esc(r.note) + '</div>' : '') +
         '</li>';
       }).join('') + '</ul>' : '<div class="sag-empty">아직 신청자가 없습니다.</div>';
@@ -3859,6 +4184,7 @@
     return {
       id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
       initial: initialOf(r.name), rank: r.rank || '무급',
+      dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
       shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
@@ -4366,6 +4692,7 @@
     var newKids = {};
     myChildren.forEach(function (c) {
       newKids[c.id] = { id: c.id, name: c.name, grade: c.grade, clsName: c.clsName, initial: c.initial, absences: [], classTime: c.classTime,
+        danAcquiredAt: c.dan_acquired_at || '', workshopCount: Number(c.workshop_count || 0), workshopNotes: c.workshop_notes || '',
         shuttleUse: !!c.shuttle_use, shuttleRoute: c.shuttle_route || '', shuttleStop: c.shuttle_stop || '' };
     });
     KIDS = newKids;
@@ -4583,6 +4910,27 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !$('#albumModal').hidden) closeAlbumModal();
+    });
+
+    // 성인부 유단자 승단 조건 카드 · 단증일 모달
+    var danCardEl = $('#adultDanCard');
+    if (danCardEl) danCardEl.addEventListener('click', function (e) {
+      var t = e.target;
+      while (t && t !== danCardEl && !(t.getAttribute && t.hasAttribute('data-dan-edit'))) t = t.parentNode;
+      if (t && t !== danCardEl && t.getAttribute && t.hasAttribute('data-dan-edit')) openDanModal();
+    });
+    var danModalEl = $('#danModal');
+    if (danModalEl) {
+      danModalEl.addEventListener('click', function (e) {
+        if (e.target.getAttribute && e.target.getAttribute('data-dan-close') === '1') closeDanModal();
+      });
+    }
+    var danModalCloseBtn = $('#danModalClose');
+    if (danModalCloseBtn) danModalCloseBtn.addEventListener('click', closeDanModal);
+    var danFormEl = $('#danForm');
+    if (danFormEl) danFormEl.addEventListener('submit', handleDanFormSubmit);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && danModalEl && !danModalEl.hidden) closeDanModal();
     });
 
     // 사범님 모드

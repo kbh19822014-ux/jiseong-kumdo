@@ -1114,3 +1114,74 @@ ul{margin:0;padding:0;list-style:none}
 /* 사범님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
 .sh-order{font-size:10.5px;font-weight:800;color:#fff;background:var(--navy-700);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .sh-temp{font-size:10px;font-weight:800;color:#8A5A05;background:#FFF4D8;border-radius:999px;padding:2px 7px;white-space:nowrap}
+
+/* =========================================================
+   성인부 유단자 승단 조건(소요 연한 · 강습회) · 관원(아이/본인) 연락처 (추가)
+   ========================================================= */
+.dan-card{position:relative;overflow:hidden;padding:16px 16px 15px;border-color:rgba(201,165,92,.45);background:linear-gradient(160deg,#FFFFFF 0%,#F7FAFF 100%)}
+.dan-card[hidden]{display:none}
+.dan-card::after{content:"段";position:absolute;right:-4px;bottom:-28px;font-family:var(--serif);font-size:92px;font-weight:900;color:rgba(15,35,66,.04);pointer-events:none;line-height:1}
+.dan-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.dan-eyebrow{display:block;font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--gold-deep)}
+.dan-title{font-family:var(--serif);font-size:18px;font-weight:900;color:var(--navy);letter-spacing:-.01em;line-height:1.3;margin-top:2px}
+.dan-title b.is-goal{color:#8A6415}
+.dan-title .dan-arrow{color:var(--gold-deep);margin:0 3px}
+.dan-title small{font-family:var(--sans);font-size:10px;font-weight:800;color:var(--muted);margin-left:5px;vertical-align:middle;letter-spacing:0}
+.dan-badge{flex:none;display:inline-flex;align-items:center;padding:5px 10px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;line-height:1.25}
+.dan-badge.ok{background:var(--green-soft);color:#166A45}
+.dan-badge.need{background:#FFF1D6;color:#7C5E22}
+.dan-badge.is-none{background:#EEF1F6;color:#6A798F}
+.dan-item{position:relative;z-index:1;margin-top:10px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:13px;padding:10px 12px}
+.dan-item.is-done{background:#F3FAF6;border-color:rgba(27,138,90,.25)}
+.dan-item-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dan-label{font-size:12px;font-weight:800;color:var(--navy)}
+.dan-label small{font-size:10px;font-weight:600;color:var(--muted);margin-left:3px}
+.dan-val{font-family:var(--serif);font-size:14px;font-weight:900;color:var(--navy);white-space:nowrap}
+.dan-val.ok{color:#166A45}
+.dan-bar{height:7px;border-radius:99px;background:#E2E9F3;overflow:hidden;margin-top:7px}
+.dan-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#C9A55C,#E2BF6C);transition:width .3s}
+.dan-item.is-done .dan-bar i{background:linear-gradient(90deg,#1B8A5A,#3FAF7C)}
+.dan-desc{font-size:11.5px;font-weight:700;color:var(--navy-700);line-height:1.45;margin-top:6px;word-break:keep-all}
+.dan-item .dan-desc{color:#2C4E80}
+.dan-sub{font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.45;margin-top:2px;word-break:keep-all}
+.dan-result{position:relative;z-index:1;margin-top:10px;border-radius:12px;padding:10px 12px;font-size:12.5px;font-weight:800;line-height:1.4;word-break:keep-all}
+.dan-result.ok{background:#EAF7F0;color:#166A45;border:1px solid rgba(27,138,90,.28)}
+.dan-result.need{background:#FFF7E8;color:#7C5E22;border:1px solid #F0DDB4}
+.dan-edit-btn{position:relative;z-index:1;width:100%;margin-top:10px}
+
+/* 단증일 · 강습회 기록 모달 */
+.dan-modal-body{padding-top:24px}
+.dan-modal-sub{font-size:12px;font-weight:700;color:var(--muted);margin:4px 0 14px;line-height:1.45}
+.dan-modal-rule{font-size:11px;font-weight:600;color:var(--muted);background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:9px 11px;line-height:1.55;margin-bottom:12px;word-break:keep-all}
+.dan-modal-rule b{color:var(--navy)}
+
+/* 사범님 명부: 연락처(학부모/보호자 · 아이/관원) 셀 + tel 링크 */
+.roster-contact{margin-top:9px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:12px;padding:8px 9px}
+.rc-links{display:flex;flex-wrap:wrap;gap:6px}
+.rc-call{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:800;color:var(--navy);background:#fff;border:1px solid #D8E2F0;border-radius:999px;padding:5px 10px;text-decoration:none;white-space:nowrap}
+.rc-call.is-student{color:#1F5E50;border-color:#C3E0D6;background:#F3FAF7}
+.rc-none{font-size:10.5px;font-weight:600;color:var(--muted);padding:5px 2px}
+.rc-edit{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;margin-top:7px}
+.rc-edit label{flex:1;min-width:96px;display:flex;flex-direction:column;gap:3px}
+.rc-edit span{font-size:9.5px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+.rc-edit input{width:100%;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:7px 8px;font-family:var(--sans);font-size:12px;font-weight:700;color:var(--navy);outline:none}
+.rc-edit input:focus{border-color:var(--navy-500)}
+.rc-edit .btn{flex:none}
+
+/* 사범님 명부: 성인부 유단자 승단 조건 블록 */
+.roster-dan{margin-top:8px;background:#F8FAFE;border:1px solid #E6EDF6;border-radius:12px;padding:9px 10px}
+.roster-dan-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.roster-dan-head strong{font-size:12px;font-weight:800;color:var(--navy)}
+.roster-dan-head strong small{font-size:10px;font-weight:700;color:var(--muted);margin-left:3px}
+.roster-dan-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:8px}
+.roster-dan-fields label{display:flex;flex-direction:column;gap:3px}
+.roster-dan-fields span{font-size:9.5px;font-weight:800;color:var(--muted)}
+.roster-dan-fields input,.roster-dan-fields select{width:100%;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:7px 8px;font-family:var(--sans);font-size:12px;font-weight:700;color:var(--navy);outline:none}
+.roster-dan-fields input:focus,.roster-dan-fields select:focus{border-color:var(--navy-500)}
+.roster-dan > input[type="text"]{width:100%;margin-top:7px;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:7px 8px;font-family:var(--sans);font-size:12px;font-weight:700;color:var(--navy);outline:none}
+.roster-dan > input[type="text"]:focus{border-color:var(--navy-500)}
+.roster-dan-sum{font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.45;margin-top:7px;word-break:keep-all}
+.roster-dan .btn{margin-top:7px}
+.sh-row a.is-student{color:#1F5E50}
+.sag-contact{display:flex;flex-wrap:wrap;gap:4px 10px}
+.sag-contact a.is-student{color:#1F5E50}
