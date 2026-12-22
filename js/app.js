@@ -21,11 +21,27 @@
 
   /* =============== 초등부 차량 탑승 체크 · 실시간 차량 위치 =============== */
   var SHUTTLE_ROUTES = ['매곡동', '예술고 앞 힐스테이트', '용봉동', '일곡동', '기타'];
+  var SHUTTLE_ROUTE_COORDS = {
+    '매곡동': [35.1970, 126.8900],
+    '예술고 앞 힐스테이트': [35.1952, 126.8848],
+    '용봉동': [35.1845, 126.9012],
+    '일곡동': [35.2032, 126.8985]
+  };
+  var SHUTTLE_CLASS_TIMES = [
+    { value: '16:00 – 17:00', label: '16:00 - 17:00 (1부)' },
+    { value: '17:00 – 18:00', label: '17:00 - 18:00 (2부)' },
+    { value: '18:00 – 19:00', label: '18:00 - 19:00 (3부)' },
+    { value: '19:30 – 21:00', label: '19:30 - 21:00 (4부)' }
+  ];
+  var SHUTTLE_REQ_STATUS = { pending: '대기 중', approved: '승인됨', rejected: '반려됨' };
   var SHUTTLE_LABELS = { ride: '차량 탑승', pickup: '직접 등하원', skip: '오늘 안 탐' };
   var DOJO_LAT = 35.197, DOJO_LNG = 126.890;
   var shuttleStatus = {};   // studentId → 오늘 shuttle_daily 행
+  var shuttleRequests = []; // 내 자녀들의 탑승 위치 · 시간 변경 신청 목록
+  var SHUTTLE_GEO = {};     // '권역|장소' → { lat, lng } | null (Nominatim 지오코딩 캐시)
   var SHUTTLE_LIVE = { data: null, timer: null, map: null, dojoMarker: null, carMarker: null, fitKey: '', ticks: 0, lastFetch: 0 };
-  var ADMIN_SHUTTLE = { rows: [], live: null, tracking: false, watchId: null, wakeLock: null, lastSentAt: 0, sentLat: null, sentLng: null, lastSentAtText: '' };
+  var ADMIN_SHUTTLE = { rows: [], live: null, tracking: false, watchId: null, wakeLock: null, lastSentAt: 0, sentLat: null, sentLng: null, lastSentAtText: '',
+    reqs: [], course: [], courseDirty: false, startTime: '15:30', geocoding: false }; 
 
   /* =============== 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호) =============== */
   var PIN_KEY = 'jinseong-kendo-pin-v1';
@@ -823,6 +839,82 @@
     if (st && st.ride_date === kstTodayIso() && SHUTTLE_LABELS[st.boarding]) return st.boarding;
     return 'ride';
   }
+  function hhmmToMin(s) {
+    var m = /^([0-9]{1,2}):([0-9]{2})$/.exec(String(s || '').trim());
+    if (!m) return null;
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  }
+  function minToHHMM(mins) {
+    mins = ((Math.round(mins) % 1440) + 1440) % 1440;
+    return pad(Math.floor(mins / 60)) + ':' + pad(mins % 60);
+  }
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    var R = 6371;
+    var toRad = function (d) { return d * Math.PI / 180; };
+    var dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function routeCoord(route) {
+    var r = String(route || '').trim();
+    if (!r) return null;
+    if (SHUTTLE_ROUTE_COORDS[r]) return SHUTTLE_ROUTE_COORDS[r];
+    if (r.indexOf('예술고') >= 0 || r.indexOf('힐스테이트') >= 0) return SHUTTLE_ROUTE_COORDS['예술고 앞 힐스테이트'];
+    if (r.indexOf('일곡') >= 0) return SHUTTLE_ROUTE_COORDS['일곡동'];
+    if (r.indexOf('용봉') >= 0) return SHUTTLE_ROUTE_COORDS['용봉동'];
+    if (r.indexOf('매곡') >= 0) return SHUTTLE_ROUTE_COORDS['매곡동'];
+    return null;
+  }
+  // 탑승 장소 → 좌표 (무료 Nominatim 지오코딩 · 광주광역시 범위 안 결과만 사용 · 실패 시 null)
+  function geocodeStop(route, stop) {
+    var s = String(stop || '').trim();
+    if (!s) return Promise.resolve({ hit: null, requested: false });
+    var key = String(route || '').trim() + '|' + s;
+    if (Object.prototype.hasOwnProperty.call(SHUTTLE_GEO, key)) return Promise.resolve({ hit: SHUTTLE_GEO[key], requested: false });
+    if (typeof fetch !== 'function') return Promise.resolve({ hit: null, requested: false });
+    var q = [s, String(route || '').trim(), '광주광역시'].filter(Boolean).join(' ');
+    var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=' + encodeURIComponent(q);
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { /* noop */ } }, 6000) : null;
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (!r.ok) throw new Error('geocode ' + r.status);
+      return r.json();
+    }).then(function (arr) {
+      if (timer) clearTimeout(timer);
+      var hit = null;
+      if (Array.isArray(arr) && arr.length) {
+        var lat = Number(arr[0].lat), lng = Number(arr[0].lon);
+        if (!isNaN(lat) && !isNaN(lng) && lat >= 35.05 && lat <= 35.30 && lng >= 126.75 && lng <= 127.10) hit = { lat: lat, lng: lng };
+      }
+      SHUTTLE_GEO[key] = hit;
+      return { hit: hit, requested: true };
+    }).catch(function () {
+      if (timer) clearTimeout(timer);
+      return { hit: null, requested: true };
+    });
+  }
+  // 오늘만(임시) 승인된 수업 시간을 홈 화면 표시값에 반영 (원래 class_time 은 그대로 보관)
+  function applyTempClassTimes() {
+    var today = kstTodayIso();
+    var changed = false;
+    (myChildren || []).forEach(function (c) {
+      var kid = KIDS[c.id];
+      if (!kid) return;
+      var st = shuttleStatus[c.id];
+      var temp = (st && st.ride_date === today && st.temp_class_time) ? st.temp_class_time : '';
+      if (temp) {
+        if (kid.baseClassTime == null) kid.baseClassTime = c.classTime || '';
+        if (kid.classTime !== temp) { kid.classTime = temp; changed = true; }
+        kid.tempClassTime = true;
+      } else if (kid.tempClassTime) {
+        if (kid.classTime !== kid.baseClassTime) { kid.classTime = kid.baseClassTime || c.classTime || ''; changed = true; }
+        kid.tempClassTime = false;
+      }
+    });
+    if (changed && ui.tab === 'home') renderHome();
+  }
   function loadShuttleStatus() {
     if (!sb || !realMode || !myChildren.length) { shuttleStatus = {}; return Promise.resolve(); }
     var ids = myChildren.map(function (c) { return c.id; });
@@ -836,8 +928,110 @@
       var next = {};
       (rows || []).forEach(function (r) { next[r.student_id] = r; });
       shuttleStatus = next;
+      applyTempClassTimes();
       renderShuttleCard();
+      loadShuttleRequests();
     }).catch(function () { /* noop */ });
+  }
+  function loadShuttleRequests() {
+    if (!sb || !realMode || !myChildren.length) { shuttleRequests = []; return Promise.resolve(); }
+    var ids = myChildren.map(function (c) { return c.id; });
+    var pinMode = !authSession && !!PIN_SESSION;
+    return rpcCall('my_shuttle_requests', {
+      p_student_ids: ids,
+      p_pin_name: pinMode ? PIN_SESSION.name : null,
+      p_pin: pinMode ? PIN_SESSION.pin : null
+    }).then(function (rows) {
+      shuttleRequests = Array.isArray(rows) ? rows : [];
+      updateShuttleReqUI();
+    }).catch(function () { /* noop */ });
+  }
+  function shuttleReqSummary(r) {
+    var parts = [];
+    if (r.req_type === 'stop' || r.req_type === 'both') {
+      var to = [r.new_route, r.new_stop].filter(Boolean).join(' · ');
+      parts.push('🚏 탑승 위치 ' + (to || '변경'));
+    }
+    if (r.req_type === 'time' || r.req_type === 'both') parts.push('🕐 수업 시간 ' + (r.new_class_time || ''));
+    return parts.join(' / ');
+  }
+  function updateShuttleReqUI() {
+    var card = $('#shuttleCard');
+    if (!card) return;
+    var list = $('#shReqList', card);
+    if (!list) return;
+    var kidId = state.activeKid;
+    var mine = (shuttleRequests || []).filter(function (r) { return r.student_id === kidId; });
+    if (!mine.length) {
+      list.innerHTML = '<p class="sh-req-empty">아직 변경 신청 내역이 없어요.</p>';
+      return;
+    }
+    list.innerHTML = '<div class="sh-req-list-head">최근 변경 신청</div>' + mine.slice(0, 5).map(function (r) {
+      var st = SHUTTLE_REQ_STATUS[r.status] || r.status;
+      var when = '';
+      if (r.created_at) { var d = new Date(r.created_at); if (!isNaN(d.getTime())) when = (d.getMonth() + 1) + '.' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+      return '<div class="sh-req-item is-' + esc(r.status) + '">' +
+        '<div class="sh-req-item-main"><strong>' + esc(shuttleReqSummary(r)) + '</strong>' +
+          '<small>' + (r.is_permanent ? '고정 변경' : '오늘만 임시') + (when ? ' · ' + when : '') + (r.reason ? ' · ' + esc(r.reason) : '') + '</small></div>' +
+        '<span class="sh-req-status ' + esc(r.status) + '">' + esc(st) + '</span>' +
+      '</div>';
+    }).join('');
+  }
+  function syncShuttleReqTypeUI(form) {
+    if (!form) return;
+    var checked = form.querySelector('input[name="shReqType"]:checked');
+    var t = checked ? checked.value : 'stop';
+    var stopWrap = form.querySelector('.sh-req-stop-fields');
+    var timeWrap = form.querySelector('.sh-req-time-wrap');
+    if (stopWrap) stopWrap.hidden = !(t === 'stop' || t === 'both');
+    if (timeWrap) timeWrap.hidden = !(t === 'time' || t === 'both');
+  }
+  function submitShuttleChange(kidId, form) {
+    if (!form || !realMode) return;
+    var typeEl = form.querySelector('input[name="shReqType"]:checked');
+    var type = typeEl ? typeEl.value : 'stop';
+    var routeEl = form.querySelector('#shReqRoute');
+    var stopEl = form.querySelector('#shReqStop');
+    var timeEl = form.querySelector('#shReqTime');
+    var reasonEl = form.querySelector('#shReqReason');
+    var permEl = form.querySelector('input[name="shReqPerm"]:checked');
+    var route = routeEl ? String(routeEl.value || '').trim() : '';
+    var stop = stopEl ? String(stopEl.value || '').trim() : '';
+    var timeVal = timeEl ? timeEl.value : '';
+    var reason = reasonEl ? String(reasonEl.value || '').trim() : '';
+    var isPermanent = !!(permEl && permEl.value === '1');
+    var isStop = (type === 'stop' || type === 'both');
+    var isTime = (type === 'time' || type === 'both');
+    if (isStop && !route && !stop) { showToast('희망 권역이나 탑승 장소를 입력해 주세요'); return; }
+    if (isTime && !timeVal) { showToast('희망 수업 시간을 선택해 주세요'); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    var pinMode = !authSession && !!PIN_SESSION;
+    var geoP = (isStop && stop) ? geocodeStop(route, stop) : Promise.resolve({ hit: null });
+    geoP.then(function (g) {
+      return rpcCall('request_shuttle_change', {
+        p_student_id: kidId,
+        p_req_type: type,
+        p_new_route: isStop ? (route || null) : null,
+        p_new_stop: isStop ? (stop || null) : null,
+        p_new_class_time: isTime ? timeVal : null,
+        p_reason: reason || null,
+        p_pin_name: pinMode ? PIN_SESSION.name : null,
+        p_pin: pinMode ? PIN_SESSION.pin : null,
+        p_stop_lat: (g && g.hit) ? g.hit.lat : null,
+        p_stop_lng: (g && g.hit) ? g.hit.lng : null,
+        p_is_permanent: isPermanent
+      });
+    }).then(function () {
+      showToast('변경 신청을 보냈어요 · 사범님 승인을 기다립니다');
+      if (reasonEl) reasonEl.value = '';
+      form.hidden = true;
+      var tg = $('#shReqToggle');
+      if (tg) tg.setAttribute('aria-expanded', 'false');
+      return loadShuttleRequests();
+    }).catch(function (e) {
+      showToast('신청을 보내지 못했습니다: ' + ((e && e.message) || e));
+    }).then(function () { if (btn) btn.disabled = false; });
   }
   function setShuttleBoarding(kidId, boarding) {
     if (!realMode || (boarding !== 'ride' && boarding !== 'pickup')) return;
@@ -995,6 +1189,8 @@
             '<span class="sh-eyebrow">SHUTTLE</span>' +
             '<h2>🚌 오늘 도장 차량</h2>' +
             '<p class="sh-route"></p>' +
+            '<p class="sh-course" hidden></p>' +
+            '<p class="sh-temp-time" hidden></p>' +
           '</div>' +
           '<span class="sh-badge">차량 탑승</span>' +
         '</div>' +
@@ -1003,6 +1199,34 @@
           '<button type="button" data-shuttle="pickup">🚶 직접 등하원</button>' +
         '</div>' +
         '<p class="sh-hint">오늘 등원 방법을 골라 주세요. 바꾼 내용은 사범님 차량 명단에 바로 반영됩니다.</p>' +
+        '<div class="sh-req-head">' +
+          '<button type="button" class="sh-req-toggle" id="shReqToggle" aria-expanded="false" aria-controls="shReqForm">✏️ 탑승 위치 · 시간 변경 신청</button>' +
+        '</div>' +
+        '<form class="sh-req-form" id="shReqForm" hidden novalidate>' +
+          '<div class="sh-req-types" role="radiogroup" aria-label="변경 종류">' +
+            '<label><input type="radio" name="shReqType" value="stop" checked><span>🚏 탑승 위치</span></label>' +
+            '<label><input type="radio" name="shReqType" value="time"><span>🕐 수업 시간</span></label>' +
+            '<label><input type="radio" name="shReqType" value="both"><span>🚏🕐 둘 다</span></label>' +
+          '</div>' +
+          '<div class="sh-req-stop-fields">' +
+            '<label class="sh-req-field"><span>희망 권역</span><select id="shReqRoute" aria-label="희망 차량 권역">' + shuttleRouteOptions(kid.shuttleRoute || '') + '</select></label>' +
+            '<label class="sh-req-field"><span>탑승 장소</span><input type="text" id="shReqStop" maxlength="60" placeholder="예) ○○아파트 정문" autocomplete="off"></label>' +
+          '</div>' +
+          '<div class="sh-req-time-wrap" hidden>' +
+            '<label class="sh-req-field"><span>희망 수업 시간</span><select id="shReqTime" aria-label="희망 수업 시간">' +
+              '<option value="">선택해 주세요</option>' +
+              SHUTTLE_CLASS_TIMES.map(function (t) { return '<option value="' + esc(t.value) + '">' + esc(t.label) + '</option>'; }).join('') +
+            '</select></label>' +
+          '</div>' +
+          '<label class="sh-req-field"><span>메모 <em>선택</em></span><input type="text" id="shReqReason" maxlength="120" placeholder="예) 오늘만 늦게 등원해요" autocomplete="off"></label>' +
+          '<div class="sh-req-perm" role="radiogroup" aria-label="변경 기간">' +
+            '<label><input type="radio" name="shReqPerm" value="0" checked><span>오늘만 임시 변경</span></label>' +
+            '<label><input type="radio" name="shReqPerm" value="1"><span>고정 변경</span></label>' +
+          '</div>' +
+          '<p class="sh-req-note">‘오늘만’은 오늘 차량·수업 시간에만 반영되고, ‘고정 변경’은 승인 후 기본 정보로 저장됩니다.</p>' +
+          '<button type="submit" class="btn btn-navy btn-block">변경 신청 보내기</button>' +
+        '</form>' +
+        '<div class="sh-req-list" id="shReqList"></div>' +
         '<div class="sh-live-head"><strong>📍 실시간 차량 위치</strong><span class="sh-live-badge">운행 중 아님</span></div>' +
         '<div class="sh-map" id="shuttleMap" aria-label="실시간 차량 위치 지도"></div>' +
         '<p class="sh-map-note">지금은 차량 운행 중이 아니에요</p>';
@@ -1014,16 +1238,66 @@
           setShuttleBoarding(kidId, want);
         });
       });
+      var rform = $('#shReqForm', card);
+      var rtg = $('#shReqToggle', card);
+      if (rform) {
+        $all('input[name="shReqType"]', rform).forEach(function (r) {
+          r.addEventListener('change', function () { syncShuttleReqTypeUI(rform); });
+        });
+        rform.addEventListener('submit', function (e) { e.preventDefault(); submitShuttleChange(kidId, rform); });
+        syncShuttleReqTypeUI(rform);
+      }
+      if (rtg && rform) {
+        rtg.addEventListener('click', function () {
+          rform.hidden = !rform.hidden;
+          rtg.setAttribute('aria-expanded', rform.hidden ? 'false' : 'true');
+          if (!rform.hidden) {
+            var k = KIDS[kidId] || {};
+            var rSel = $('#shReqRoute', rform);
+            var sInp = $('#shReqStop', rform);
+            var tSel = $('#shReqTime', rform);
+            if (rSel && !rSel.value) rSel.value = k.shuttleRoute || '';
+            if (sInp && !sInp.value) sInp.value = k.shuttleStop || '';
+            if (tSel && !tSel.value) tSel.value = k.baseClassTime || k.classTime || '';
+            syncShuttleReqTypeUI(rform);
+            if (sInp) { try { sInp.focus(); } catch (e) { /* noop */ } }
+          }
+        });
+      }
     }
-    var route = kid.shuttleRoute || '권역 미지정';
-    var stop = kid.shuttleStop || '';
+    var st = shuttleStatus[kidId];
+    var today = kstTodayIso();
+    var todayRow = (st && st.ride_date === today) ? st : null;
+    var route = (todayRow && todayRow.temp_route) ? todayRow.temp_route : (kid.shuttleRoute || '권역 미지정');
+    var stop = (todayRow && todayRow.temp_stop) ? todayRow.temp_stop : (kid.shuttleStop || '');
+    var tempChanged = !!(todayRow && (todayRow.temp_route || todayRow.temp_stop));
     var routeEl = $('.sh-route', card);
-    if (routeEl) routeEl.textContent = '🚏 ' + route + (stop ? ' · ' + stop : '');
+    if (routeEl) routeEl.textContent = '🚏 ' + route + (stop ? ' · ' + stop : '') + (tempChanged ? ' (오늘만)' : '');
     var boarding = shuttleBoardingOf(kidId);
     var badge = $('.sh-badge', card);
     if (badge) {
       badge.textContent = boarding === 'ride' ? '🚌 차량 탑승' : '🚶 직접 등하원';
       badge.classList.toggle('pickup', boarding === 'pickup');
+    }
+    var courseEl = $('.sh-course', card);
+    if (courseEl) {
+      if (boarding === 'ride' && todayRow && todayRow.stop_order != null && todayRow.eta_time) {
+        courseEl.hidden = false;
+        courseEl.textContent = '🚏 오늘 ' + todayRow.stop_order + '번째 정류장 · 예정 ' + todayRow.eta_time;
+      } else {
+        courseEl.hidden = true;
+        courseEl.textContent = '';
+      }
+    }
+    var tempTimeEl = $('.sh-temp-time', card);
+    if (tempTimeEl) {
+      if (todayRow && todayRow.temp_class_time) {
+        tempTimeEl.hidden = false;
+        tempTimeEl.textContent = '🕐 오늘 수업 시간: ' + todayRow.temp_class_time + ' (오늘만)';
+      } else {
+        tempTimeEl.hidden = true;
+        tempTimeEl.textContent = '';
+      }
     }
     $all('.sh-toggle button', card).forEach(function (b) {
       var on = b.getAttribute('data-shuttle') === boarding;
@@ -1032,6 +1306,7 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.disabled = false;
     });
+    updateShuttleReqUI();
     initShuttleMap();
     updateShuttleLiveUI();
     startShuttleLivePolling();
@@ -2341,10 +2616,12 @@
     if (!sb || !ADMIN.unlocked || !ADMIN.pin) return Promise.resolve();
     return Promise.all([
       rpcCall('instructor_shuttle_roster', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso() }),
-      rpcCall('get_shuttle_live', { p_pin_name: null, p_pin: ADMIN.pin })
+      rpcCall('get_shuttle_live', { p_pin_name: null, p_pin: ADMIN.pin }),
+      rpcCall('instructor_shuttle_requests', { p_pin: ADMIN.pin })
     ]).then(function (res) {
       ADMIN_SHUTTLE.rows = Array.isArray(res[0]) ? res[0] : [];
       ADMIN_SHUTTLE.live = res[1] || null;
+      ADMIN_SHUTTLE.reqs = Array.isArray(res[2]) ? res[2] : [];
       renderAdminShuttle();
     }).catch(function () { /* noop */ });
   }
@@ -2373,6 +2650,9 @@
     var dbtn = $('#shuttleDriveBtn');
     if (dbtn) dbtn.addEventListener('click', function () { if (running) stopShuttleTracking(); else startShuttleTracking(); });
 
+    renderAdminShuttleReqs();
+    renderAdminCourse(false);
+
     var rows = ADMIN_SHUTTLE.rows || [];
     if (!rows.length) {
       box.innerHTML = '<div class="log-empty">차량 이용 관원이 없습니다. 위 관원 명부에서 <b>🚌 차량 이용</b>을 체크하고 저장해 주세요.</div>';
@@ -2386,7 +2666,12 @@
       groups[key].push(r);
     });
     box.innerHTML = order.filter(function (k) { return groups[k] && groups[k].length; }).map(function (route) {
-      var list = groups[route].slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+      var list = groups[route].slice().sort(function (a, b) {
+        var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
+        var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
+        if (ao !== bo) return ao - bo;
+        return String(a.name).localeCompare(String(b.name));
+      });
       var ride = list.filter(function (r) { return (r.boarding || 'ride') === 'ride'; }).length;
       var pickup = list.filter(function (r) { return r.boarding === 'pickup'; }).length;
       var skip = list.filter(function (r) { return r.boarding === 'skip'; }).length;
@@ -2402,16 +2687,332 @@
           var lbl = b === 'ride' ? '🚌 탑승 예정' : (b === 'pickup' ? '🚶 직접 등하원' : '오늘 안 탐');
           var phone = String(r.phone || '').replace(/\D/g, '');
           var tel = phone ? (phone.length === 11 ? phone.slice(0, 3) + '-' + phone.slice(3, 7) + '-' + phone.slice(7) : phone) : '';
+          var hasTemp = !!(r.temp_route || r.temp_stop || r.temp_class_time);
+          var orderTag = (r.stop_order != null) ? '<span class="sh-order">' + esc(String(r.stop_order)) + '번' + (r.eta_time ? ' · ' + esc(r.eta_time) : '') + '</span>' : '';
+          var sub = [r.class_name, r.grade].filter(Boolean).join(' · ');
+          if (r.temp_class_time) sub += ' · 오늘 ' + r.temp_class_time;
           return '<div class="sh-row">' +
             '<strong>' + esc(r.name) + '</strong>' +
-            '<small>' + esc([r.class_name, r.grade].filter(Boolean).join(' · ')) + '</small>' +
+            '<small>' + esc(sub) + '</small>' +
             (tel ? '<a href="tel:' + esc(phone) + '">📞 ' + esc(tel) + '</a>' : '<small>연락처 없음</small>') +
+            orderTag +
+            (hasTemp ? '<span class="sh-temp">오늘만</span>' : '') +
             '<span class="sh-chip ' + b + '">' + lbl + '</span>' +
             (r.stop ? '<span class="sh-stop">🚏 ' + esc(r.stop) + '</span>' : '') +
           '</div>';
         }).join('') + '</div>' +
       '</div>';
     }).join('');
+  }
+
+  /* ----- 사범님 모드: 탑승 위치 · 시간 변경 신청 목록 (승인 자동 반영 · 반려) ----- */
+  function renderAdminShuttleReqs() {
+    var box = $('#adminShuttleReqs');
+    if (!box) return;
+    var all = ADMIN_SHUTTLE.reqs || [];
+    var pending = all.filter(function (r) { return r.status === 'pending'; });
+    var done = all.filter(function (r) { return r.status !== 'pending'; }).slice(0, 3);
+    var html = '<div class="sreq-head"><strong>✏️ 탑승 위치 · 시간 변경 신청 (대기 ' + pending.length + '건)</strong></div>';
+    if (!pending.length) {
+      html += '<p class="sreq-empty">대기 중인 변경 신청이 없어요.</p>';
+    } else {
+      html += pending.map(function (r) {
+        var changes = '';
+        if (r.req_type === 'stop' || r.req_type === 'both') {
+          var cur = [r.cur_route, r.cur_stop].filter(Boolean).join(' · ') || '미지정';
+          var nxt = [r.new_route, r.new_stop].filter(Boolean).join(' · ') || '변경';
+          changes += '<span class="sreq-chg">🚏 탑승 위치 <s>' + esc(cur) + '</s> → <b>' + esc(nxt) + '</b></span>';
+        }
+        if (r.req_type === 'time' || r.req_type === 'both') {
+          changes += '<span class="sreq-chg">🕐 수업 시간 <s>' + esc(r.cur_class_time || '–') + '</s> → <b>' + esc(r.new_class_time || '') + '</b></span>';
+        }
+        var when = '';
+        if (r.created_at) { var d = new Date(r.created_at); if (!isNaN(d.getTime())) when = (d.getMonth() + 1) + '.' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+        return '<div class="sreq-row" data-req-row="' + esc(r.id) + '">' +
+          '<div class="sreq-main">' +
+            '<strong>' + esc(r.student_name) + ' <small>' + esc([r.class_name, r.grade].filter(Boolean).join(' · ')) + '</small></strong>' +
+            '<div class="sreq-changes">' + changes + '</div>' +
+            '<small class="sreq-meta">' + (r.is_permanent ? '고정 변경' : '오늘만 임시 변경') + (when ? ' · ' + when : '') + (r.reason ? ' · 메모: ' + esc(r.reason) : '') + '</small>' +
+          '</div>' +
+          '<div class="sreq-actions">' +
+            '<button type="button" class="btn btn-green btn-sm" data-req-approve="' + esc(r.id) + '">승인(자동 반영)</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-req-reject="' + esc(r.id) + '">반려</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+    if (done.length) {
+      html += '<div class="sreq-done">' + done.map(function (r) {
+        var when = '';
+        if (r.resolved_at) { var d = new Date(r.resolved_at); if (!isNaN(d.getTime())) when = (d.getMonth() + 1) + '.' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+        return '<div class="sreq-done-row"><span>' + esc(r.student_name) + ' · ' + esc(shuttleReqSummary(r)) + (when ? ' · ' + when : '') + '</span>' +
+          '<span class="sh-req-status ' + esc(r.status) + '">' + esc(SHUTTLE_REQ_STATUS[r.status] || r.status) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    box.innerHTML = html;
+    box.hidden = false;
+    $all('[data-req-approve]', box).forEach(function (b) {
+      b.addEventListener('click', function () { resolveShuttleRequest(b.getAttribute('data-req-approve'), true, b); });
+    });
+    $all('[data-req-reject]', box).forEach(function (b) {
+      b.addEventListener('click', function () { resolveShuttleRequest(b.getAttribute('data-req-reject'), false, b); });
+    });
+  }
+  function resolveShuttleRequest(reqId, approve, btn) {
+    if (!sb || !ADMIN.pin) return;
+    var req = (ADMIN_SHUTTLE.reqs || []).filter(function (r) { return r.id === reqId; })[0] || null;
+    var row = btn ? btn.closest('.sreq-row') : null;
+    if (row) $all('button', row).forEach(function (b) { b.disabled = true; });
+    rpcCall('instructor_resolve_shuttle_request', { p_pin: ADMIN.pin, p_request_id: reqId, p_approve: !!approve })
+      .then(function (res) {
+        var nm = (req && req.student_name) || (res && res.student && res.student.name) || '관원';
+        if (approve) {
+          var perm = !!(res && res.is_permanent);
+          showToast('✅ ' + nm + ' 승인 · ' + (perm ? '기본 정보에 반영됨' : '오늘 차량 명단에 반영됨(오늘만)'));
+          ADMIN_SHUTTLE.courseDirty = false; // 관원 명부·차량 명단·코스 즉시 갱신
+          return adminRefreshRoster();
+        }
+        showToast(nm + ' 변경 신청을 반려했습니다');
+        return loadInstructorShuttle();
+      })
+      .catch(function (e) {
+        if (row) $all('button', row).forEach(function (b) { b.disabled = false; });
+        showToast('처리하지 못했습니다: ' + ((e && e.message) || e));
+        loadInstructorShuttle();
+      });
+  }
+
+  /* ----- 사범님 모드: 오늘 차량 코스 짜기 (순번 ▲▼ · 예정 시각 · 최단거리 자동 코스) ----- */
+  function buildCourseFromRows() {
+    var rows = ADMIN_SHUTTLE.rows || [];
+    var ride = rows.filter(function (r) { return (r.boarding || 'ride') === 'ride'; });
+    ride.sort(function (a, b) {
+      var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
+      var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
+      if (ao !== bo) return ao - bo;
+      return String(a.name).localeCompare(String(b.name));
+    });
+    ADMIN_SHUTTLE.course = ride.map(function (r) {
+      var hasLat = r.stop_lat != null && r.stop_lat !== '' && r.stop_lng != null && r.stop_lng !== '';
+      var lat = hasLat ? Number(r.stop_lat) : null;
+      var lng = hasLat ? Number(r.stop_lng) : null;
+      var ok = hasLat && !isNaN(lat) && !isNaN(lng);
+      return {
+        student_id: r.student_id, name: r.name, route: r.route || '', stop: r.stop || '',
+        eta_time: r.eta_time || '', stop_order: r.stop_order == null ? null : Number(r.stop_order),
+        lat: ok ? lat : null, lng: ok ? lng : null, exact: ok
+      };
+    });
+  }
+  function courseSig() {
+    return JSON.stringify([ADMIN_SHUTTLE.startTime, (ADMIN_SHUTTLE.course || []).map(function (c) {
+      return [c.student_id, c.name, c.route, c.stop, c.eta_time || '', c.exact ? 1 : 0];
+    })]);
+  }
+  function renderAdminCourse(force) {
+    var box = $('#adminShuttleCourse');
+    if (!box) return;
+    var rideIds = (ADMIN_SHUTTLE.rows || []).filter(function (r) { return (r.boarding || 'ride') === 'ride'; })
+      .map(function (r) { return r.student_id; }).sort().join(',');
+    var curIds = (ADMIN_SHUTTLE.course || []).map(function (c) { return c.student_id; }).sort().join(',');
+    if (ADMIN_SHUTTLE.courseDirty && rideIds !== curIds) ADMIN_SHUTTLE.courseDirty = false;
+    if (!ADMIN_SHUTTLE.courseDirty) buildCourseFromRows();
+    var sig = courseSig();
+    if (!force && box.getAttribute('data-sig') === sig) return;
+    box.setAttribute('data-sig', sig);
+    box.hidden = false;
+    var list = ADMIN_SHUTTLE.course || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="sh-course-head"><strong>🗺️ 오늘 차량 코스</strong><span class="sh-course-n">탑승 예정 관원이 없어요</span></div>';
+      return;
+    }
+    box.innerHTML =
+      '<div class="sh-course-head">' +
+        '<strong>🗺️ 오늘 차량 코스 <span class="sh-course-n">' + list.length + '명</span></strong>' +
+        '<label class="sh-course-start">출발 <input type="time" id="shCourseStart" value="' + esc(ADMIN_SHUTTLE.startTime || '15:30') + '" aria-label="코스 출발 시각"></label>' +
+        '<button type="button" class="btn-course-auto" id="shCourseAutoBtn">🪄 최단거리 자동 코스</button>' +
+      '</div>' +
+      '<div class="sh-course-list" id="shCourseList">' +
+        list.map(function (c, i) {
+          return '<div class="sh-course-row" data-course-id="' + esc(c.student_id) + '">' +
+            '<span class="sh-course-no">' + (i + 1) + '</span>' +
+            '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
+            '<div class="sh-course-move">' +
+              '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+              '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (i === list.length - 1 ? ' disabled' : '') + '>▼</button>' +
+            '</div>' +
+            '<label class="sh-course-eta"><span>예정</span>' +
+              '<input type="time" data-course-eta="' + i + '" value="' + esc(c.eta_time || '') + '" aria-label="' + esc(c.name) + ' 예정 시각">' +
+            '</label>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      '<div class="sh-course-foot">' +
+        '<span class="sh-course-info" id="shCourseInfo">순서 ▲▼ 조정 · 예정 시간 입력 후 저장</span>' +
+        '<button type="button" class="btn btn-navy btn-sm" id="shCourseSaveBtn">오늘 코스 저장</button>' +
+      '</div>';
+    var startEl = $('#shCourseStart', box);
+    if (startEl) startEl.addEventListener('change', function () {
+      ADMIN_SHUTTLE.startTime = startEl.value || '15:30';
+      box.setAttribute('data-sig', courseSig());
+    });
+    $all('[data-course-up]', box).forEach(function (b) {
+      b.addEventListener('click', function () { moveCourse(parseInt(b.getAttribute('data-course-up'), 10), -1); });
+    });
+    $all('[data-course-down]', box).forEach(function (b) {
+      b.addEventListener('click', function () { moveCourse(parseInt(b.getAttribute('data-course-down'), 10), 1); });
+    });
+    $all('[data-course-eta]', box).forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        var i = parseInt(inp.getAttribute('data-course-eta'), 10);
+        if (ADMIN_SHUTTLE.course[i]) ADMIN_SHUTTLE.course[i].eta_time = inp.value || '';
+        ADMIN_SHUTTLE.courseDirty = true;
+        box.setAttribute('data-sig', courseSig());
+      });
+    });
+    var autoBtn = $('#shCourseAutoBtn', box);
+    if (autoBtn) autoBtn.addEventListener('click', autoShortestCourse);
+    var saveBtn = $('#shCourseSaveBtn', box);
+    if (saveBtn) saveBtn.addEventListener('click', saveAdminCourse);
+  }
+  function moveCourse(i, dir) {
+    var list = ADMIN_SHUTTLE.course || [];
+    var j = i + dir;
+    if (i < 0 || j < 0 || i >= list.length || j >= list.length) return;
+    var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    ADMIN_SHUTTLE.courseDirty = true;
+    renderAdminCourse(true);
+  }
+  function autoShortestCourse() {
+    var list0 = ADMIN_SHUTTLE.course || [];
+    if (!list0.length) { showToast('탑승 예정 관원이 없어요'); return; }
+    if (ADMIN_SHUTTLE.geocoding) return;
+    ADMIN_SHUTTLE.geocoding = true;
+    var startEl = $('#shCourseStart');
+    var startTxt = (startEl && startEl.value) || ADMIN_SHUTTLE.startTime || '15:30';
+    var startMin = hhmmToMin(startTxt);
+    if (startMin == null) { startMin = hhmmToMin('15:30'); startTxt = '15:30'; }
+    ADMIN_SHUTTLE.startTime = startTxt;
+    var autoBtn0 = $('#shCourseAutoBtn');
+    if (autoBtn0) { autoBtn0.disabled = true; autoBtn0.textContent = '🪄 최단거리 계산 중…'; }
+    var items = list0.slice();
+
+    // 1) 좌표 확인: 저장 좌표 → Nominatim 지오코딩 → 권역 좌표 → 도장 (Nominatim 은 초당 1회 이하로 순차 요청)
+    function stepCoords(i, out) {
+      if (i >= items.length) return Promise.resolve(out);
+      var it = items[i];
+      if (it.lat != null && it.lng != null) {
+        out.push({ lat: it.lat, lng: it.lng, exact: !!it.exact });
+        return stepCoords(i + 1, out);
+      }
+      return geocodeStop(it.route, it.stop).then(function (res) {
+        var g = res && res.hit;
+        if (g) {
+          out.push({ lat: g.lat, lng: g.lng, exact: true });
+        } else {
+          var rc = routeCoord(it.route) || [DOJO_LAT, DOJO_LNG];
+          out.push({ lat: rc[0], lng: rc[1], exact: false });
+        }
+        if (res && res.requested && i + 1 < items.length) {
+          return new Promise(function (resolve) { setTimeout(resolve, 1100); }).then(function () { return stepCoords(i + 1, out); });
+        }
+        return stepCoords(i + 1, out);
+      });
+    }
+
+    stepCoords(0, []).then(function (coords) {
+      var n = items.length;
+      var start = { lat: DOJO_LAT, lng: DOJO_LNG };
+      var dist = function (a, b) { return haversineKm(a.lat, a.lng, b.lat, b.lng); };
+      // 2) Nearest-Neighbor 초기 경로 → 2-opt 개선 (도장 출발 · 열린 경로)
+      var remaining = [];
+      for (var i = 0; i < n; i++) remaining.push(i);
+      var order = []; var cur = start;
+      while (remaining.length) {
+        var bi = 0, bd = Infinity;
+        for (var k = 0; k < remaining.length; k++) {
+          var dd = dist(cur, coords[remaining[k]]);
+          if (dd < bd) { bd = dd; bi = k; }
+        }
+        var pick = remaining.splice(bi, 1)[0];
+        order.push(pick); cur = coords[pick];
+      }
+      function totalLen(ord) {
+        var t = 0, prev = start;
+        for (var x = 0; x < ord.length; x++) { t += dist(prev, coords[ord[x]]); prev = coords[ord[x]]; }
+        return t;
+      }
+      var best = totalLen(order);
+      var improved = true, guard = 0;
+      while (improved && guard < 50) {
+        improved = false; guard++;
+        for (var a = 0; a < n - 1; a++) {
+          for (var b = a + 1; b < n; b++) {
+            var cand = order.slice(0, a).concat(order.slice(a, b + 1).reverse(), order.slice(b + 1));
+            var len = totalLen(cand);
+            if (len + 1e-9 < best) { order = cand; best = len; improved = true; }
+          }
+        }
+      }
+      // 3) 예정 시각: 출발 시각 + 구간 이동(평균 20km/h · 최소 1분) + 정차 1분
+      var t = startMin, prevPt = start, lastEta = '';
+      for (var q = 0; q < order.length; q++) {
+        var idx = order[q];
+        var p = coords[idx];
+        var km = dist(prevPt, p);
+        var moveMin = Math.max(1, Math.round(km / 20 * 60));
+        t += moveMin;
+        items[idx].eta_time = minToHHMM(t);
+        lastEta = items[idx].eta_time;
+        t += 1;
+        prevPt = p;
+      }
+      var sorted = order.map(function (idx) {
+        var it = items[idx];
+        it.lat = coords[idx].lat; it.lng = coords[idx].lng; it.exact = coords[idx].exact;
+        return it;
+      });
+      ADMIN_SHUTTLE.course = sorted;
+      ADMIN_SHUTTLE.courseDirty = true;
+      ADMIN_SHUTTLE.geocoding = false;
+      renderAdminCourse(true);
+      var info = $('#shCourseInfo');
+      if (info) info.textContent = '최단거리 약 ' + best.toFixed(1) + 'km · ' + startTxt + ' 출발 → 마지막 ' + lastEta + ' 예정 · 확인 후 저장';
+      showToast('🪄 최단거리 코스 완성 · ' + sorted.length + '명 · 약 ' + best.toFixed(1) + 'km · 확인 후 오늘 코스 저장');
+    }).catch(function (e) {
+      ADMIN_SHUTTLE.geocoding = false;
+      var ab = $('#shCourseAutoBtn');
+      if (ab) { ab.disabled = false; ab.textContent = '🪄 최단거리 자동 코스'; }
+      showToast('최단거리 계산에 실패했습니다: ' + ((e && e.message) || e));
+    });
+  }
+  function saveAdminCourse() {
+    if (!sb || !ADMIN.pin) return;
+    var list = ADMIN_SHUTTLE.course || [];
+    if (!list.length) { showToast('저장할 코스가 없어요'); return; }
+    var items = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      var eta = String(c.eta_time || '').trim();
+      if (eta && hhmmToMin(eta) == null) { showToast(c.name + ' 예정 시각을 HH:MM 형식으로 입력해 주세요'); return; }
+      items.push({
+        student_id: c.student_id, stop_order: i + 1, eta_time: eta || null,
+        stop_lat: (c.exact && c.lat != null) ? c.lat : null,
+        stop_lng: (c.exact && c.lng != null) ? c.lng : null
+      });
+    }
+    var btn = $('#shCourseSaveBtn');
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    rpcCall('instructor_save_shuttle_course', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso(), p_items: items })
+      .then(function (res) {
+        ADMIN_SHUTTLE.courseDirty = false;
+        showToast('🚌 오늘 차량 코스 저장됨 · ' + ((res && res.count) ? res.count : items.length) + '명');
+        return loadInstructorShuttle();
+      })
+      .catch(function (e) {
+        showToast('코스를 저장하지 못했습니다: ' + ((e && e.message) || e));
+        if (btn) { btn.disabled = false; btn.textContent = '오늘 코스 저장'; }
+      });
   }
   function postShuttleLocation(isRunning, lat, lng, silent) {
     if (!sb || !ADMIN.pin) return Promise.resolve(null);

@@ -1017,3 +1017,100 @@ ul{margin:0;padding:0;list-style:none}
 .roster-shuttle select{flex:1;min-width:90px;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:6px 7px;font-size:11.5px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans)}
 .roster-shuttle input[type=text]{flex:1 1 110px;min-width:90px;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:6px 8px;font-size:11.5px;font-weight:600;color:var(--ink);outline:none;font-family:var(--sans)}
 .roster-shuttle input::placeholder{color:var(--muted);font-weight:500}
+
+/* =========================================================
+   차량 탑승 위치·시간 변경 신청 · 오늘 차량 코스 (추가)
+   ========================================================= */
+/* 학부모 카드: 오늘 코스 배지 · 오늘만 임시 시간 */
+.sh-course{margin-top:5px;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:linear-gradient(100deg,#17325C,#0F2342);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:-.01em;box-shadow:0 5px 12px rgba(15,35,66,.2);position:relative;z-index:1}
+.sh-course[hidden]{display:none}
+.sh-temp-time{margin-top:5px;font-size:11.5px;font-weight:800;color:var(--gold-deep);line-height:1.4}
+.sh-temp-time[hidden]{display:none}
+
+/* 학부모 카드: 변경 신청 토글 · 폼 · 최근 신청 */
+.sh-req-head{margin-top:12px;position:relative;z-index:1}
+.sh-req-toggle{width:100%;border:1.5px dashed #C9D6E8;background:#fff;border-radius:13px;padding:10px 12px;font-family:var(--sans);font-size:12.5px;font-weight:800;color:var(--navy);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .18s,border-color .18s}
+.sh-req-toggle:hover{background:#F5F8FC;border-color:#AFC2DB}
+.sh-req-toggle[aria-expanded="true"]{background:var(--navy-100);border-style:solid;border-color:#B9CBE3}
+.sh-req-form{margin-top:9px;background:#F8FAFD;border:1px solid #E6EDF6;border-radius:13px;padding:11px 11px 12px;display:flex;flex-direction:column;gap:9px;position:relative;z-index:1}
+.sh-req-form[hidden]{display:none}
+.sh-req-types{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sh-req-types label,.sh-req-perm label{position:relative;cursor:pointer}
+.sh-req-types input,.sh-req-perm input{position:absolute;opacity:0;width:1px;height:1px}
+.sh-req-types span{display:flex;align-items:center;justify-content:center;padding:9px 4px;border-radius:11px;border:1.5px solid var(--line);background:#fff;font-size:11.5px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+.sh-req-types input:checked + span{background:var(--navy);border-color:var(--navy);color:#fff;box-shadow:0 4px 10px rgba(15,35,66,.18)}
+.sh-req-stop-fields{display:flex;flex-direction:column;gap:8px}
+.sh-req-stop-fields[hidden],.sh-req-time-wrap[hidden]{display:none}
+.sh-req-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sh-req-field > span{font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.01em}
+.sh-req-field em{font-style:normal;font-weight:600;color:var(--muted);opacity:.8;margin-left:3px}
+.sh-req-field select,.sh-req-field input{width:100%;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:9px 10px;font-size:12.5px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans);box-sizing:border-box}
+.sh-req-field input::placeholder{color:var(--muted);font-weight:500}
+.sh-req-field select:focus,.sh-req-field input:focus{border-color:var(--navy-500)}
+.sh-req-perm{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sh-req-perm span{display:flex;align-items:center;justify-content:center;padding:8px 4px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:11px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+.sh-req-perm input:checked + span{background:var(--gold-soft);border-color:var(--gold);color:#4A3505}
+.sh-req-note{font-size:10px;font-weight:600;color:var(--muted);line-height:1.45;margin:0}
+.sh-req-list{display:flex;flex-direction:column;gap:5px;margin-top:8px;position:relative;z-index:1}
+.sh-req-empty{font-size:10.5px;font-weight:600;color:var(--muted);margin:0}
+.sh-req-list-head{font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.02em}
+.sh-req-item{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #E6EDF6;border-radius:11px;padding:7px 9px}
+.sh-req-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.sh-req-item-main strong{font-size:11.5px;font-weight:800;color:var(--navy);line-height:1.35}
+.sh-req-item-main small{font-size:10px;font-weight:600;color:var(--muted);line-height:1.35;word-break:break-all}
+.sh-req-status{flex:none;font-size:10px;font-weight:800;border-radius:999px;padding:3px 8px;white-space:nowrap;background:#EEF2F8;color:var(--navy-700)}
+.sh-req-status.pending{background:#FFF4D8;color:#8A5A05}
+.sh-req-status.approved{background:var(--green-soft);color:#166A45}
+.sh-req-status.rejected{background:var(--red-soft);color:#A23A28}
+
+/* 사범님: 변경 신청 목록 */
+.shuttle-reqs{margin-bottom:11px;border:1px solid #E6EDF6;border-radius:14px;padding:10px 11px;background:#FFFDF7}
+.shuttle-reqs[hidden]{display:none}
+.sreq-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sreq-head strong{font-size:12.5px;font-weight:800;color:var(--navy)}
+.sreq-empty{font-size:11px;font-weight:600;color:var(--muted);margin:6px 0 0}
+.sreq-row{display:flex;align-items:flex-start;gap:9px;flex-wrap:wrap;background:#fff;border:1px solid #EFE3C8;border-radius:12px;padding:9px 10px;margin-top:8px}
+.sreq-main{flex:1;min-width:180px;display:flex;flex-direction:column;gap:3px}
+.sreq-main > strong{font-size:12.5px;font-weight:800;color:var(--navy)}
+.sreq-main > strong small{font-size:10.5px;font-weight:600;color:var(--muted);margin-left:3px}
+.sreq-changes{display:flex;flex-direction:column;gap:2px}
+.sreq-chg{font-size:11px;font-weight:700;color:var(--ink);line-height:1.45}
+.sreq-chg s{color:var(--muted);font-weight:600;text-decoration-color:#C3CCDA}
+.sreq-chg b{color:var(--navy);font-weight:800}
+.sreq-meta{font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.4}
+.sreq-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.sreq-actions .btn{padding:7px 10px;font-size:11px}
+.sreq-done{margin-top:8px;border-top:1px dashed var(--line);padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.sreq-done-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:600;color:var(--muted)}
+.sreq-done-row > span:first-child{flex:1;min-width:0}
+
+/* 사범님: 오늘 차량 코스 짜기 */
+.shuttle-course{margin-bottom:11px;border:1px solid #E6EDF6;border-radius:14px;padding:10px 11px;background:#F5F8FC}
+.shuttle-course[hidden]{display:none}
+.sh-course-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.sh-course-head strong{font-size:12.5px;font-weight:800;color:var(--navy);flex:1;min-width:110px}
+.sh-course-n{font-size:10.5px;font-weight:700;color:var(--muted)}
+.sh-course-start{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.sh-course-start input{border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none}
+.btn-course-auto{flex:none;border:0;border-radius:10px;padding:7px 10px;font-family:var(--sans);font-size:11px;font-weight:800;cursor:pointer;background:linear-gradient(100deg,#E2BF6C,#C0953F);color:#2E2105;box-shadow:0 4px 10px rgba(201,165,92,.3);white-space:nowrap}
+.btn-course-auto:hover{filter:brightness(.97)}
+.btn-course-auto:disabled{opacity:.65;cursor:default}
+.sh-course-list{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.sh-course-row{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #E6EDF6;border-radius:11px;padding:6px 8px;flex-wrap:wrap}
+.sh-course-no{flex:none;width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.sh-course-who{flex:1;min-width:95px;display:flex;flex-direction:column;gap:0}
+.sh-course-who strong{font-size:12px;font-weight:800;color:var(--navy);line-height:1.3}
+.sh-course-who small{font-size:10px;font-weight:600;color:var(--muted);line-height:1.3}
+.sh-course-move{display:flex;gap:3px;flex:none}
+.sh-course-move button{width:26px;height:26px;border:1.5px solid var(--line);border-radius:8px;background:#F8FAFD;color:var(--navy);font-size:10px;font-weight:800;cursor:pointer;display:grid;place-items:center;padding:0}
+.sh-course-move button:hover:not(:disabled){background:var(--navy-100);border-color:#B9CBE3}
+.sh-course-move button:disabled{opacity:.32;cursor:default}
+.sh-course-eta{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:10px;font-weight:800;color:var(--muted)}
+.sh-course-eta input{border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none}
+.sh-course-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
+.sh-course-info{font-size:10.5px;font-weight:700;color:var(--muted);line-height:1.4;flex:1;min-width:120px}
+.sh-course-foot .btn{flex:none}
+
+/* 사범님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
+.sh-order{font-size:10.5px;font-weight:800;color:#fff;background:var(--navy-700);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.sh-temp{font-size:10px;font-weight:800;color:#8A5A05;background:#FFF4D8;border-radius:999px;padding:2px 7px;white-space:nowrap}
