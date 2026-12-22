@@ -148,59 +148,9 @@
     { key: 'event', label: '심사·대회' }
   ];
 
-  var NOTICES = [
-    {
-      id: 'n1', tag: '필독', date: '2026-12-18', title: '12월 25일(금) 성탄절 휴관 안내',
-      body: [
-        '<b>12월 25일(금) 성탄절</b>에는 도장을 운영하지 않습니다.',
-        '수련은 12월 24일(목)까지 정상 운영하며, 12월 26일(토) 주말 수련도 그대로 진행합니다.',
-        '휴관일에는 등·하원 알림이 전송되지 않습니다. 가족과 따뜻한 시간 보내세요.'
-      ]
-    },
-    {
-      id: 'n2', tag: '모집', date: '2026-12-16', title: '2027년 1월 겨울방학 특강 신청 안내',
-      body: [
-        '겨울방학을 맞아 초등부 <b>기본기 집중 특강</b>을 4주간 진행합니다.',
-        '기간: 2027년 1월 4일(월) ~ 1월 29일(금) · 월·수·금 오전 10:00 – 11:00',
-        '정원: 초등부 12명 · 신청은 사범님께 문자 또는 도장 전화(062-447-0606)로 받습니다.',
-        '기존 오후 수련 시간은 그대로 이어서 참여할 수 있습니다.'
-      ]
-    },
-    {
-      id: 'n3', tag: '일정', date: '2026-12-15', title: '제30회 정기 승급심사 일정 및 신청 안내',
-      body: [
-        '일시: <b>2027년 1월 9일(토) 오전 10:00</b> · 장소: 진성검도관',
-        '대상: 승급을 희망하는 전 관원 (유초등부 · 청소년부 · 성인부)',
-        '신청: 12월 31일(목)까지 사범님께 신청서를 제출해 주세요.',
-        '심사 종목: 기본 동작 · 발도 · 죽도 대련 · 예절'
-      ]
-    },
-    {
-      id: 'n4', tag: '안내', date: '2026-12-10', title: '학부모 웹앱 등·하원 알림 서비스 오픈',
-      body: [
-        '도장에서 등원·하원을 처리하면 학부모님 화면의 오늘 현황이 <b>바로</b> 바뀝니다.',
-        '새로 추가된 <b>수련앨범</b>에서 사범님이 올려 주신 수련 사진·영상과 코멘트를 확인하실 수 있습니다.',
-        '도장 일정과 휴관일도 일정안내 탭에서 한눈에 보실 수 있습니다.'
-      ]
-    },
-    {
-      id: 'n5', tag: '안내', date: '2026-12-01', title: '제29회 정기 승급심사 결과 및 승급자 명단',
-      body: [
-        '12월 1일(화) 실시한 제29회 정기 승급심사 결과를 안내드립니다.',
-        '초등부 8명, 청소년부 5명, 성인부 2명이 승급했습니다. 승급증은 다음 수련 시간에 전달합니다.',
-        '개인별 결과가 궁금하신 경우 사범님께 편하게 문의해 주세요.'
-      ]
-    }
-  ];
-
-  var EVENTS = [
-    { date: '2026-12-25', type: 'closed', title: '성탄절 휴관', time: '종일', place: '도장 휴관', desc: '성탄절을 맞아 도장을 쉽니다. 12월 26일(토) 주말 수련은 정상 운영합니다.' },
-    { date: '2026-12-28', type: 'event', title: '겨울방학 기본기 집중 특강 (12/28~30)', time: '10:00 – 12:00', place: '진성검도관', desc: '유초등부 기본기·체력 집중 지도 3일간 진행합니다. 참가 신청은 사범님께 문의해 주세요.' },
-    { date: '2027-01-01', type: 'closed', title: '신정 휴관', time: '종일', place: '도장 휴관', desc: '1월 1일(금) 신정에는 도장을 운영하지 않습니다.' },
-    { date: '2027-01-09', type: 'exam', title: '제30회 정기 승급심사', time: '10:00 시작', place: '진성검도관', desc: '유초등부 10:00, 청소년부 10:40 순으로 진행합니다. 심사비는 당일 접수합니다.' },
-    { date: '2027-01-17', type: 'event', title: '신년 합동연무 · 가족 교류회', time: '10:00 – 12:00', place: '진성검도관', desc: '전 반 합동 수련 후 가족과 함께하는 교류 시간을 가집니다.' },
-    { date: '2027-01-24', type: 'contest', title: '진성관 신년 한마음 대회', time: '09:00 – 15:00', place: '체육관 (추후 안내)', desc: '광주권 도장이 함께하는 친선 대회입니다. 참가 신청은 1월 12일(화)까지.' }
-  ];
+  // 공지·일정은 DB(notices_schedules)에서만 불러옵니다. 샘플 데이터는 넣지 않습니다.
+  var NOTICES = [];
+  var EVENTS = [];
   var EV_TYPE_LABEL = { exam: '심사', contest: '대회', closed: '휴관', event: '행사·특강', workshop: '강습회' };
 
   var BASE_ALBUM = [
@@ -1846,6 +1796,7 @@
 
   function renderSchedNoticePreview() {
     var box = $('#schedNoticePreview');
+    if (!NOTICES.length) { box.innerHTML = '<div class="day-empty">등록된 공지사항이 없습니다.</div>'; return; }
     box.innerHTML = NOTICES.slice(0, 2).map(noticeItemHTML).join('');
     bindNoticeAccordions(box);
   }
@@ -1873,6 +1824,7 @@
   }
   function renderNotices(openId) {
     var box = $('#noticeList');
+    if (!NOTICES.length) { box.innerHTML = '<div class="day-empty">등록된 공지사항이 없습니다.</div>'; return; }
     box.innerHTML = NOTICES.map(noticeItemHTML).join('');
     bindNoticeAccordions(box);
     if (openId) {
@@ -4204,7 +4156,8 @@
         .map(mapNotice).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
       var events = res.data.filter(function (r) { return r.kind === 'schedule'; }).map(mapEvent)
         .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-      if (notices.length) { NOTICES = notices; LIVE.notices = true; }
+      NOTICES = notices;
+      if (notices.length) LIVE.notices = true;
       EVENTS = events;
       syncHomeBanner();
       renderAdultExamCard();
@@ -4224,8 +4177,10 @@
     });
   }
   function syncHomeBanner() {
+    var banner = document.querySelector('#homeNoticeBanner');
     var n = NOTICES[0];
-    if (!n) return;
+    if (!n) { if (banner) banner.hidden = true; return; }
+    if (banner) banner.hidden = false;
     var el = document.querySelector('#homeNoticeBanner .nb-text strong');
     if (el) el.textContent = n.title;
   }

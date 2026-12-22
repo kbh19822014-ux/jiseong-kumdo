@@ -991,40 +991,8 @@ insert into public.students (
 )
 on conflict (slug) do nothing;
 
--- 공지 (notices_schedules · kind='notice')
-insert into public.notices_schedules (kind, title, body, tag, notice_date, pinned, is_published)
-select v.kind, v.title, v.body::jsonb, v.tag, v.notice_date::date, v.pinned, true
-from (values
-  ('notice', '12월 25일(금) 성탄절 휴관 안내',
-   '["<b>12월 25일(금) 성탄절</b>에는 도장을 운영하지 않습니다.", "수련은 12월 24일(목)까지 정상 운영하며, 12월 26일(토) 주말 수련도 그대로 진행합니다.", "휴관일에는 등·하원 알림이 전송되지 않습니다. 가족과 따뜻한 시간 보내세요."]',
-   '필독', '2026-12-18', true),
-  ('notice', '2027년 1월 겨울방학 특강 신청 안내',
-   '["겨울방학을 맞아 초등부 <b>기본기 집중 특강</b>을 4주간 진행합니다.", "기간: 2027년 1월 4일(월) ~ 1월 29일(금) · 월·수·금 오전 10:00 – 11:00", "정원: 초등부 12명 · 신청은 사범님께 문자 또는 도장 전화(062-447-0606)로 받습니다.", "기존 오후 수련 시간은 그대로 이어서 참여할 수 있습니다."]',
-   '모집', '2026-12-16', false),
-  ('notice', '제30회 정기 승급심사 일정 및 신청 안내',
-   '["일시: <b>2027년 1월 9일(토) 오전 10:00</b> · 장소: 진성검도관", "대상: 승급을 희망하는 전 관원 (유초등부 · 청소년부 · 성인부)", "신청: 12월 31일(목)까지 사범님께 신청서를 제출해 주세요.", "심사 종목: 기본 동작 · 발도 · 죽도 대련 · 예절"]',
-   '일정', '2026-12-15', false),
-  ('notice', '학부모 웹앱 등·하원 알림 서비스 오픈',
-   '["도장에서 등원·하원을 처리하면 학부모님 화면의 오늘 현황이 <b>바로</b> 바뀝니다.", "새로 추가된 <b>수련앨범</b>에서 사범님이 올려 주신 수련 사진·영상과 코멘트를 확인하실 수 있습니다.", "도장 일정과 휴관일도 일정안내 탭에서 한눈에 보실 수 있습니다."]',
-   '안내', '2026-12-10', false),
-  ('notice', '제29회 정기 승급심사 결과 및 승급자 명단',
-   '["12월 1일(화) 실시한 제29회 정기 승급심사 결과를 안내드립니다.", "초등부 8명, 청소년부 5명, 성인부 2명이 승급했습니다. 승급증은 다음 수련 시간에 전달합니다.", "개인별 결과가 궁금하신 경우 사범님께 편하게 문의해 주세요."]',
-   '안내', '2026-12-01', false)
-) as v(kind, title, body, tag, notice_date, pinned)
-where not exists (select 1 from public.notices_schedules where kind = 'notice');
-
--- 일정 (notices_schedules · kind='schedule')
-insert into public.notices_schedules (kind, title, event_date, event_type, time_text, place, description, is_published)
-select v.kind, v.title, v.event_date::date, v.event_type, v.time_text, v.place, v.description, true
-from (values
-  ('schedule', '성탄절 휴관', '2026-12-25', 'closed', '종일', '도장 휴관', '성탄절을 맞아 도장을 쉽니다. 12월 26일(토) 주말 수련은 정상 운영합니다.'),
-  ('schedule', '겨울방학 기본기 집중 특강 (12/28~30)', '2026-12-28', 'event', '10:00 – 12:00', '진성검도관', '유초등부 기본기·체력 집중 지도 3일간 진행합니다. 참가 신청은 사범님께 문의해 주세요.'),
-  ('schedule', '신정 휴관', '2027-01-01', 'closed', '종일', '도장 휴관', '1월 1일(금) 신정에는 도장을 운영하지 않습니다.'),
-  ('schedule', '제30회 정기 승급심사', '2027-01-09', 'exam', '10:00 시작', '진성검도관', '유초등부 10:00, 청소년부 10:40 순으로 진행합니다. 심사비는 당일 접수합니다.'),
-  ('schedule', '신년 합동연무 · 가족 교류회', '2027-01-17', 'event', '10:00 – 12:00', '진성검도관', '전 반 합동 수련 후 가족과 함께하는 교류 시간을 가집니다.'),
-  ('schedule', '진성관 신년 한마음 대회', '2027-01-24', 'contest', '09:00 – 15:00', '체육관 (추후 안내)', '광주권 도장이 함께하는 친선 대회입니다. 참가 신청은 1월 12일(화)까지.')
-) as v(kind, title, event_date, event_type, time_text, place, description)
-where not exists (select 1 from public.notices_schedules where kind = 'schedule');
+-- (2026-12-23) 초기 샘플 공지·일정 시드는 삭제했습니다. 공지·일정은 앱(사범님 모드)에서 등록합니다.
+-- 앱(app.js)은 샘플 데이터 없이 notices_schedules 테이블에서만 공지·일정을 불러옵니다.
 
 -- 수련앨범 (사진 없이 일러스트 장면으로 보여 줄 기본 기록)
 insert into public.album_items (title, comment, class_key, student_id, media_type, duration, scene, taken_on)

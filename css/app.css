@@ -111,6 +111,7 @@ ul{margin:0;padding:0;list-style:none}
   padding:11px 14px;transition:transform .15s,box-shadow .2s;
 }
 .notice-banner:hover{box-shadow:0 6px 18px rgba(201,165,92,.22);transform:translateY(-1px)}
+.notice-banner[hidden]{display:none}
 .nb-icon{width:34px;height:34px;border-radius:11px;background:var(--navy);display:grid;place-items:center;flex:none}
 .nb-icon svg{width:18px;height:18px;fill:none;stroke:var(--gold-soft);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nb-text{display:flex;flex-direction:column;min-width:0;flex:1}
