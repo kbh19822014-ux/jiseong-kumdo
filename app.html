@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261223b">
+<link rel="stylesheet" href="css/app.css?v=20261223d">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -420,6 +420,12 @@
                 <input type="text" id="akShuttleStop" placeholder="예) 매곡동 주공 정문" autocomplete="off" maxlength="60">
               </label>
             </div>
+            <div class="field-row">
+              <label class="field">
+                <span>고정 탑승 시간 <em>선택 — 매일 같은 시간</em></span>
+                <input type="time" id="akShuttleTime" aria-label="고정 차량 탑승 시간">
+              </label>
+            </div>
           </div>
           <button type="submit" class="btn btn-navy btn-block">관원 등록</button>
           <p class="auth-msg" id="addKidMsg" hidden></p>
@@ -680,6 +686,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261223c"></script>
+<script src="js/app.js?v=20261223e"></script>
 </body>
 </html>

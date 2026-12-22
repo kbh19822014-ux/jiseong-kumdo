@@ -2880,3 +2880,333 @@ begin
   end if;
 end;
 $$;
+
+-- =====================================================================
+-- 진성검도관 웹앱 · 관원별 고정 차량 탑승 시간(shuttle_time) 마이그레이션
+-- 프로젝트: trrakwgrfysztxmblfqo (idempotent)
+-- =====================================================================
+
+-- 1) students : 관원별 고정 차량 탑승 시간 (예: '15:40', 없으면 null)
+alter table public.students add column if not exists shuttle_time text;
+
+alter table public.students drop constraint if exists students_shuttle_time_fmt;
+alter table public.students add constraint students_shuttle_time_fmt
+  check (shuttle_time is null or shuttle_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+
+-- 2) 사범님 모드: 관원 정보 수정에 고정 탑승 시간 저장 지원
+create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_new_pin text;
+  v_dan_text text;
+  v_dan_date date;
+  v_ws integer;
+  v_shuttle_time text;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.';
+  end if;
+
+  if p_patch ? 'student_pin' then
+    v_new_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+    if v_new_pin <> '' and v_new_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+  end if;
+
+  if p_patch ? 'dan_acquired_at' then
+    v_dan_text := nullif(btrim(coalesce(p_patch->>'dan_acquired_at', '')), '');
+    if v_dan_text is not null then
+      begin
+        v_dan_date := v_dan_text::date;
+      exception when others then
+        raise exception '단증 취득일 형식이 올바르지 않습니다.';
+      end;
+      if v_dan_date > (now() at time zone 'Asia/Seoul')::date then
+        raise exception '단증 취득일은 오늘 이후로 설정할 수 없습니다.';
+      end if;
+      if v_dan_date < date '1950-01-01' then
+        raise exception '단증 취득일을 다시 확인해 주세요.';
+      end if;
+    end if;
+  end if;
+
+  if p_patch ? 'workshop_count' then
+    begin
+      v_ws := coalesce(nullif(btrim(coalesce(p_patch->>'workshop_count', '')), '')::int, 0);
+    exception when others then
+      raise exception '강습회 이수 횟수는 0~4회로 입력해 주세요.';
+    end;
+    if v_ws < 0 or v_ws > 4 then
+      raise exception '강습회 이수 횟수는 0~4회로 입력해 주세요.';
+    end if;
+  end if;
+
+  if p_patch ? 'shuttle_time' then
+    v_shuttle_time := nullif(btrim(coalesce(p_patch->>'shuttle_time', '')), '');
+    if v_shuttle_time is not null then
+      if v_shuttle_time !~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$' then
+        raise exception '고정 탑승 시간은 HH:MM 형식(예: 15:40)으로 입력해 주세요.';
+      end if;
+      v_shuttle_time := left(v_shuttle_time, 5);
+    end if;
+  end if;
+
+  update public.students s set
+    name = coalesce(nullif(btrim(p_patch->>'name'), ''), s.name),
+    grade = coalesce(p_patch->>'grade', s.grade),
+    class_name = coalesce(p_patch->>'class_name', s.class_name),
+    class_time = coalesce(p_patch->>'class_time', s.class_time),
+    rank = coalesce(nullif(p_patch->>'rank', ''), s.rank),
+    parent_name = coalesce(p_patch->>'parent_name', s.parent_name),
+    parent_phone = case
+        when p_patch ? 'parent_phone' then nullif(regexp_replace(coalesce(p_patch->>'parent_phone', ''), '\D', '', 'g'), '')
+        else s.parent_phone end,
+    student_phone = case
+        when p_patch ? 'student_phone' then nullif(regexp_replace(coalesce(p_patch->>'student_phone', ''), '\D', '', 'g'), '')
+        else s.student_phone end,
+    student_pin = case
+        when p_patch ? 'student_pin' then nullif(btrim(coalesce(p_patch->>'student_pin', '')), '')
+        else s.student_pin end,
+    mission_points = coalesce((p_patch->>'mission_points')::int, s.mission_points),
+    lifetime_points = coalesce((p_patch->>'lifetime_points')::int, s.lifetime_points),
+    level = coalesce((p_patch->>'level')::int, s.level),
+    stars = coalesce((p_patch->>'stars')::int, s.stars),
+    unlocked_gear = case
+        when p_patch ? 'unlocked_gear'
+          then coalesce((select array_agg(v) from jsonb_array_elements_text(p_patch->'unlocked_gear') v), array['top']::text[])
+        else s.unlocked_gear end,
+    equipped_gear = coalesce(p_patch->'equipped_gear', s.equipped_gear),
+    sticker_log = coalesce(p_patch->'sticker_log', s.sticker_log),
+    level_log = coalesce(p_patch->'level_log', s.level_log),
+    status = coalesce(nullif(p_patch->>'status', ''), s.status),
+    shuttle_use = case
+        when p_patch ? 'shuttle_use' then coalesce((p_patch->>'shuttle_use')::boolean, s.shuttle_use)
+        else s.shuttle_use end,
+    shuttle_route = case
+        when p_patch ? 'shuttle_route' then nullif(btrim(coalesce(p_patch->>'shuttle_route', '')), '')
+        else s.shuttle_route end,
+    shuttle_stop = case
+        when p_patch ? 'shuttle_stop' then nullif(btrim(coalesce(p_patch->>'shuttle_stop', '')), '')
+        else s.shuttle_stop end,
+    shuttle_time = case
+        when p_patch ? 'shuttle_time' then v_shuttle_time
+        else s.shuttle_time end,
+    stop_lat = case
+        when p_patch ? 'stop_lat' then (p_patch->>'stop_lat')::double precision
+        when p_patch ? 'shuttle_stop' or p_patch ? 'shuttle_route' then null
+        else s.stop_lat end,
+    stop_lng = case
+        when p_patch ? 'stop_lng' then (p_patch->>'stop_lng')::double precision
+        when p_patch ? 'shuttle_stop' or p_patch ? 'shuttle_route' then null
+        else s.stop_lng end,
+    dan_acquired_at = case
+        when p_patch ? 'dan_acquired_at' then v_dan_date
+        else s.dan_acquired_at end,
+    workshop_count = case
+        when p_patch ? 'workshop_count' then v_ws
+        else s.workshop_count end,
+    workshop_notes = case
+        when p_patch ? 'workshop_notes' then nullif(left(btrim(coalesce(p_patch->>'workshop_notes', '')), 200), '')
+        else s.workshop_notes end,
+    updated_at = now()
+  where s.id = p_student_id;
+
+  select * into rec from public.students where id = p_student_id;
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
+
+-- 3) 사범님 모드: 새 관원 등록에도 고정 탑승 시간 저장 지원
+create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_name text;
+  v_pin text := '';
+  v_slug text;
+  i integer;
+  v_dan_text text;
+  v_dan_date date;
+  v_ws integer := 0;
+  v_shuttle_time text;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  v_name := btrim(coalesce(p_patch->>'name', ''));
+  if char_length(v_name) < 1 then
+    raise exception '관원 이름을 입력해 주세요.';
+  end if;
+
+  v_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+  if v_pin = '' then
+    for i in 1..200 loop
+      v_pin := lpad(((random() * 9000)::int + 1000)::text, 4, '0');
+      exit when not exists (
+        select 1 from public.students s
+        where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+      );
+      v_pin := '';
+    end loop;
+    if v_pin = '' then
+      raise exception '간편번호를 자동으로 정하지 못했습니다. 4자리를 직접 입력해 주세요.';
+    end if;
+  else
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+    if exists (
+      select 1 from public.students s
+      where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+    ) then
+      raise exception '같은 이름·같은 간편번호 관원이 이미 있습니다. 다른 번호를 정해 주세요.';
+    end if;
+  end if;
+
+  v_slug := nullif(btrim(coalesce(p_patch->>'slug', '')), '');
+  if v_slug is null then
+    v_slug := 's' || substr(md5(random()::text || clock_timestamp()::text), 1, 8);
+  end if;
+
+  if p_patch ? 'dan_acquired_at' then
+    v_dan_text := nullif(btrim(coalesce(p_patch->>'dan_acquired_at', '')), '');
+    if v_dan_text is not null then
+      begin
+        v_dan_date := v_dan_text::date;
+      exception when others then
+        raise exception '단증 취득일 형식이 올바르지 않습니다.';
+      end;
+      if v_dan_date > (now() at time zone 'Asia/Seoul')::date then
+        raise exception '단증 취득일은 오늘 이후로 설정할 수 없습니다.';
+      end if;
+      if v_dan_date < date '1950-01-01' then
+        raise exception '단증 취득일을 다시 확인해 주세요.';
+      end if;
+    end if;
+  end if;
+
+  if p_patch ? 'workshop_count' then
+    begin
+      v_ws := coalesce(nullif(btrim(coalesce(p_patch->>'workshop_count', '')), '')::int, 0);
+    exception when others then
+      raise exception '강습회 이수 횟수는 0~4회로 입력해 주세요.';
+    end;
+    if v_ws < 0 or v_ws > 4 then
+      raise exception '강습회 이수 횟수는 0~4회로 입력해 주세요.';
+    end if;
+  end if;
+
+  if p_patch ? 'shuttle_time' then
+    v_shuttle_time := nullif(btrim(coalesce(p_patch->>'shuttle_time', '')), '');
+    if v_shuttle_time is not null then
+      if v_shuttle_time !~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$' then
+        raise exception '고정 탑승 시간은 HH:MM 형식(예: 15:40)으로 입력해 주세요.';
+      end if;
+      v_shuttle_time := left(v_shuttle_time, 5);
+    end if;
+  end if;
+
+  insert into public.students (
+    slug, name, grade, class_name, class_time, rank,
+    parent_name, parent_phone, student_phone, student_pin,
+    mission_points, lifetime_points, level, stars,
+    unlocked_gear, equipped_gear, sticker_log, level_log, status,
+    shuttle_use, shuttle_route, shuttle_stop, shuttle_time,
+    dan_acquired_at, workshop_count, workshop_notes
+  ) values (
+    v_slug, v_name,
+    nullif(btrim(coalesce(p_patch->>'grade', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_name', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_time', '')), ''),
+    coalesce(nullif(btrim(coalesce(p_patch->>'rank', '')), ''), '무급'),
+    nullif(btrim(coalesce(p_patch->>'parent_name', '')), ''),
+    nullif(regexp_replace(coalesce(p_patch->>'parent_phone', ''), '\D', '', 'g'), ''),
+    nullif(regexp_replace(coalesce(p_patch->>'student_phone', ''), '\D', '', 'g'), ''),
+    v_pin,
+    0, 0, 1, 0,
+    array['top']::text[],
+    '{"top":true,"hakama":false,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
+    '[]'::jsonb, '[]'::jsonb,
+    coalesce(nullif(btrim(coalesce(p_patch->>'status', '')), ''), 'active'),
+    coalesce((p_patch->>'shuttle_use')::boolean, false),
+    nullif(btrim(coalesce(p_patch->>'shuttle_route', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'shuttle_stop', '')), ''),
+    v_shuttle_time,
+    v_dan_date,
+    v_ws,
+    nullif(left(btrim(coalesce(p_patch->>'workshop_notes', '')), 200), '')
+  )
+  returning * into rec;
+
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_add_student(text, jsonb) to anon, authenticated;
+
+-- 4) 사범님 모드: 오늘 차량 명단 RPC에 고정 탑승 시간(shuttle_time) 반환
+create or replace function public.instructor_shuttle_roster(p_pin text, p_ride_date date)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_ride_date, (now() at time zone 'Asia/Seoul')::date);
+  result jsonb;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'student_id', s.id,
+           'name', s.name,
+           'grade', s.grade,
+           'class_name', s.class_name,
+           'class_time', coalesce(sd.temp_class_time, s.class_time),
+           'rank', s.rank,
+           'phone', s.parent_phone,
+           'student_phone', s.student_phone,
+           'parent_name', s.parent_name,
+           'shuttle_use', s.shuttle_use,
+           'route', coalesce(sd.temp_route, s.shuttle_route),
+           'stop', coalesce(sd.temp_stop, s.shuttle_stop),
+           'shuttle_time', s.shuttle_time,
+           'base_route', s.shuttle_route,
+           'base_stop', s.shuttle_stop,
+           'base_class_time', s.class_time,
+           'temp_route', sd.temp_route,
+           'temp_stop', sd.temp_stop,
+           'temp_class_time', sd.temp_class_time,
+           'stop_lat', case when sd.temp_stop is not null then sd.temp_stop_lat else s.stop_lat end,
+           'stop_lng', case when sd.temp_stop is not null then sd.temp_stop_lng else s.stop_lng end,
+           'boarding', sd.boarding,
+           'note', sd.note,
+           'stop_order', sd.stop_order,
+           'eta_time', sd.eta_time,
+           'updated_at', sd.updated_at
+         ) order by coalesce(sd.stop_order, 9999), s.shuttle_route nulls last, s.name), '[]'::jsonb) into result
+    from public.students s
+    left join public.shuttle_daily sd
+      on sd.student_id = s.id and sd.ride_date = d
+   where s.status <> 'left' and coalesce(s.shuttle_use, false) = true;
+
+  return result;
+end;
+$$;
+grant execute on function public.instructor_shuttle_roster(text, date) to anon, authenticated;

@@ -1018,6 +1018,8 @@ ul{margin:0;padding:0;list-style:none}
 .roster-shuttle select{flex:1;min-width:90px;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:6px 7px;font-size:11.5px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans)}
 .roster-shuttle input[type=text]{flex:1 1 110px;min-width:90px;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:6px 8px;font-size:11.5px;font-weight:600;color:var(--ink);outline:none;font-family:var(--sans)}
 .roster-shuttle input::placeholder{color:var(--muted);font-weight:500}
+.roster-shuttle .sh-time-wrap{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--muted);white-space:nowrap}
+.roster-shuttle input[type=time]{border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);outline:none;font-family:var(--sans)}
 
 /* =========================================================
    차량 탑승 위치·시간 변경 신청 · 오늘 차량 코스 (추가)
@@ -1027,6 +1029,8 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course[hidden]{display:none}
 .sh-temp-time{margin-top:5px;font-size:11.5px;font-weight:800;color:var(--gold-deep);line-height:1.4}
 .sh-temp-time[hidden]{display:none}
+.sh-fixed-time{margin-top:4px;font-size:11.5px;font-weight:800;color:var(--navy);line-height:1.4}
+.sh-fixed-time[hidden]{display:none}
 
 /* 학부모 카드: 변경 신청 토글 · 폼 · 최근 신청 */
 .sh-req-head{margin-top:12px;position:relative;z-index:1}
@@ -1114,6 +1118,7 @@ ul{margin:0;padding:0;list-style:none}
 
 /* 사범님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
 .sh-order{font-size:10.5px;font-weight:800;color:#fff;background:var(--navy-700);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.sh-fixed{font-size:10.5px;font-weight:800;color:var(--navy);background:var(--navy-100);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .sh-temp{font-size:10px;font-weight:800;color:#8A5A05;background:#FFF4D8;border-radius:999px;padding:2px 7px;white-space:nowrap}
 
 /* =========================================================

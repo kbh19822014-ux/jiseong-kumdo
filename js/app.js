@@ -1349,6 +1349,7 @@
             '<span class="sh-eyebrow">SHUTTLE</span>' +
             '<h2>🚌 오늘 도장 차량</h2>' +
             '<p class="sh-route"></p>' +
+            '<p class="sh-fixed-time" hidden></p>' +
             '<p class="sh-course" hidden></p>' +
             '<p class="sh-temp-time" hidden></p>' +
           '</div>' +
@@ -1433,6 +1434,16 @@
     var tempChanged = !!(todayRow && (todayRow.temp_route || todayRow.temp_stop));
     var routeEl = $('.sh-route', card);
     if (routeEl) routeEl.textContent = '🚏 ' + route + (stop ? ' · ' + stop : '') + (tempChanged ? ' (오늘만)' : '');
+    var fixedTimeEl = $('.sh-fixed-time', card);
+    if (fixedTimeEl) {
+      if (kid.shuttleTime) {
+        fixedTimeEl.hidden = false;
+        fixedTimeEl.textContent = '🕐 고정 탑승 시간 ' + kid.shuttleTime;
+      } else {
+        fixedTimeEl.hidden = true;
+        fixedTimeEl.textContent = '';
+      }
+    }
     var boarding = shuttleBoardingOf(kidId);
     var badge = $('.sh-badge', card);
     if (badge) {
@@ -1443,7 +1454,7 @@
     if (courseEl) {
       if (boarding === 'ride' && todayRow && todayRow.stop_order != null && todayRow.eta_time) {
         courseEl.hidden = false;
-        courseEl.textContent = '🚏 오늘 ' + todayRow.stop_order + '번째 정류장 · 예정 ' + todayRow.eta_time;
+        courseEl.textContent = '🚏 오늘 ' + todayRow.stop_order + '번째 정류장 · 오늘 예정 ' + todayRow.eta_time;
       } else {
         courseEl.hidden = true;
         courseEl.textContent = '';
@@ -2611,7 +2622,7 @@
       initial: initialOf(r.name), rank: r.rank || '무급', student_pin: r.student_pin || '',
       parent_name: r.parent_name || '', parent_phone: r.parent_phone || '', student_phone: r.student_phone || '',
       dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
-      shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '',
+      shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '', shuttle_time: r.shuttle_time || '',
       status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
@@ -2749,6 +2760,7 @@
           '<label class="chk chk--shuttle"><input type="checkbox" data-sh-use="' + id + '"' + (s.shuttle_use ? ' checked' : '') + '><span>🚌 차량 이용</span></label>' +
           '<select data-sh-route="' + id + '" aria-label="' + esc(s.name) + ' 차량 권역">' + shuttleRouteOptions(s.shuttle_route) + '</select>' +
           '<input type="text" data-sh-stop="' + id + '" value="' + esc(s.shuttle_stop || '') + '" placeholder="탑승 장소 메모" maxlength="60" aria-label="' + esc(s.name) + ' 탑승 장소 메모">' +
+          '<label class="sh-time-wrap"><span>🕐 고정 탑승</span><input type="time" data-sh-time="' + id + '" value="' + esc(s.shuttle_time || '') + '" aria-label="' + esc(s.name) + ' 고정 탑승 시간"></label>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-sh-save="' + id + '">저장</button>' +
         '</div>' +
         danBlock +
@@ -2788,10 +2800,12 @@
         var use = roster.querySelector('[data-sh-use="' + id + '"]');
         var route = roster.querySelector('[data-sh-route="' + id + '"]');
         var stop = roster.querySelector('[data-sh-stop="' + id + '"]');
+        var time = roster.querySelector('[data-sh-time="' + id + '"]');
         saveStudentShuttle(id, {
           shuttle_use: !!(use && use.checked),
           shuttle_route: route ? route.value : '',
-          shuttle_stop: stop ? String(stop.value || '').trim() : ''
+          shuttle_stop: stop ? String(stop.value || '').trim() : '',
+          shuttle_time: time ? String(time.value || '').trim() : ''
         });
       });
     });
@@ -2859,9 +2873,10 @@
     rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: patch })
       .then(function () {
         var label = patch.shuttle_use
-          ? ('차량 이용 · ' + (patch.shuttle_route || '권역 미지정') + (patch.shuttle_stop ? ' · ' + patch.shuttle_stop : ''))
+          ? ('차량 이용 · ' + (patch.shuttle_route || '권역 미지정') + (patch.shuttle_stop ? ' · ' + patch.shuttle_stop : '') + (patch.shuttle_time ? ' · 고정 탑승 ' + patch.shuttle_time : ''))
           : '차량 이용 안 함';
         showToast(rs.name + ' ' + label + ' 저장됨');
+        ADMIN_SHUTTLE.courseDirty = false; // 고정 탑승 시간이 바뀌면 오늘 코스 기본값도 다시 채운다
         return adminRefreshRoster();
       })
       .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
@@ -2954,6 +2969,7 @@
           if (!telHtml) telHtml = '<small>연락처 없음</small>';
           var hasTemp = !!(r.temp_route || r.temp_stop || r.temp_class_time);
           var orderTag = (r.stop_order != null) ? '<span class="sh-order">' + esc(String(r.stop_order)) + '번' + (r.eta_time ? ' · ' + esc(r.eta_time) : '') + '</span>' : '';
+          var fixedTag = r.shuttle_time ? '<span class="sh-fixed">🕐 고정 ' + esc(r.shuttle_time) + '</span>' : '';
           var sub = [r.class_name, r.grade].filter(Boolean).join(' · ');
           if (r.temp_class_time) sub += ' · 오늘 ' + r.temp_class_time;
           return '<div class="sh-row">' +
@@ -2961,6 +2977,7 @@
             '<small>' + esc(sub) + '</small>' +
             telHtml +
             orderTag +
+            fixedTag +
             (hasTemp ? '<span class="sh-temp">오늘만</span>' : '') +
             '<span class="sh-chip ' + b + '">' + lbl + '</span>' +
             (r.stop ? '<span class="sh-stop">🚏 ' + esc(r.stop) + '</span>' : '') +
@@ -3055,6 +3072,11 @@
       var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
       var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
       if (ao !== bo) return ao - bo;
+      // 오늘 코스에 저장되지 않은 관원은 고정 탑승 시간 오름차순(미입력은 뒤로)
+      var at = String(a.shuttle_time || '').trim(), bt = String(b.shuttle_time || '').trim();
+      if (at && bt) { if (at !== bt) return at < bt ? -1 : 1; }
+      else if (at) return -1;
+      else if (bt) return 1;
       return String(a.name).localeCompare(String(b.name));
     });
     ADMIN_SHUTTLE.course = ride.map(function (r) {
@@ -3064,7 +3086,8 @@
       var ok = hasLat && !isNaN(lat) && !isNaN(lng);
       return {
         student_id: r.student_id, name: r.name, route: r.route || '', stop: r.stop || '',
-        eta_time: r.eta_time || '', stop_order: r.stop_order == null ? null : Number(r.stop_order),
+        eta_time: r.eta_time || r.shuttle_time || '', stop_order: r.stop_order == null ? null : Number(r.stop_order),
+        shuttle_time: r.shuttle_time || '',
         lat: ok ? lat : null, lng: ok ? lng : null, exact: ok
       };
     });
@@ -3101,7 +3124,7 @@
         list.map(function (c, i) {
           return '<div class="sh-course-row" data-course-id="' + esc(c.student_id) + '">' +
             '<span class="sh-course-no">' + (i + 1) + '</span>' +
-            '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
+            '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop, c.shuttle_time ? ('고정 ' + c.shuttle_time) : ''].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
             '<div class="sh-course-move">' +
               '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
               '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (i === list.length - 1 ? ' disabled' : '') + '>▼</button>' +
@@ -3400,6 +3423,7 @@
     patch.shuttle_use = !!($('#akShuttleUse') && $('#akShuttleUse').checked);
     patch.shuttle_route = ($('#akShuttleRoute') && $('#akShuttleRoute').value) || '';
     patch.shuttle_stop = (($('#akShuttleStop') && $('#akShuttleStop').value) || '').trim();
+    patch.shuttle_time = ($('#akShuttleTime') && $('#akShuttleTime').value) || '';
     var btn = e.target.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
     rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
@@ -4135,7 +4159,7 @@
       id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
       initial: initialOf(r.name), rank: r.rank || '무급',
       dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
-      shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '',
+      shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '', shuttle_time: r.shuttle_time || '',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
       unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
@@ -4657,7 +4681,7 @@
     myChildren.forEach(function (c) {
       newKids[c.id] = { id: c.id, name: c.name, grade: c.grade, clsName: c.clsName, initial: c.initial, absences: [], classTime: c.classTime,
         danAcquiredAt: c.dan_acquired_at || '', workshopCount: Number(c.workshop_count || 0), workshopNotes: c.workshop_notes || '',
-        shuttleUse: !!c.shuttle_use, shuttleRoute: c.shuttle_route || '', shuttleStop: c.shuttle_stop || '' };
+        shuttleUse: !!c.shuttle_use, shuttleRoute: c.shuttle_route || '', shuttleStop: c.shuttle_stop || '', shuttleTime: c.shuttle_time || '' };
     });
     KIDS = newKids;
 
