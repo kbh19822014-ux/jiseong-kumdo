@@ -830,3 +830,22 @@ ul{margin:0;padding:0;list-style:none}
 /* ---------- 앨범: 영상 파일 · 유튜브 임베드 ---------- */
 .album-thumb video.scene, .modal-media video.scene{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#0F2342}
 .modal-media iframe.yt-frame{position:absolute;inset:0;width:100%;height:100%;border:0}
+
+/* ---------- 등·하원 폰 알림 카드 (PWA Web Push) ---------- */
+.push-card{padding:12px 14px}
+.push-row{display:flex;align-items:center;gap:11px}
+.push-ic{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--navy-100);transition:background .2s}
+.push-ic svg{width:20px;height:20px;fill:none;stroke:var(--navy);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.push-text{flex:1;min-width:0}
+.push-text strong{display:block;font-size:13.5px;font-weight:800;color:var(--navy);line-height:1.3;letter-spacing:-.01em}
+.push-text small{display:block;font-size:11px;color:var(--muted);font-weight:600;line-height:1.45;margin-top:2px;word-break:keep-all}
+.push-btn{flex:none;border:0;border-radius:11px;padding:9px 12px;font-family:var(--sans);font-size:12px;font-weight:800;cursor:pointer;background:var(--navy);color:#fff;box-shadow:0 5px 12px rgba(15,35,66,.2);white-space:nowrap;transition:background .2s}
+.push-btn:hover{background:var(--navy-700)}
+.push-btn.on{background:var(--green-soft);color:#166A45;box-shadow:none}
+.push-btn:disabled{background:#E3E9F2;color:#8A98AC;box-shadow:none;cursor:default}
+.push-card.on{border-color:rgba(27,138,90,.35);background:linear-gradient(100deg,#F4FBF7,#FFFFFF)}
+.push-card.on .push-ic{background:var(--green-soft)}
+.push-card.on .push-ic svg{stroke:#166A45}
+.push-hint{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:11px;line-height:1.55;color:var(--muted);font-weight:600}
+.push-hint[hidden]{display:none}
+.push-hint b{color:var(--navy)}

@@ -6,6 +6,12 @@
 <title>진성검도관 학부모 웹앱 — 등·하원 · 일정 · 미션·장비 · 수련앨범</title>
 <meta name="description" content="진성검도관 학부모 웹앱 — 카카오 로그인, 오늘의 등·하원 현황, 출석 캘린더, 도장 일정, 미션·장비 도감, 수련앨범, 사범님 모드.">
 <meta name="theme-color" content="#0F2342">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="진성검도관">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="assets/jinseong-mark-navy.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -94,6 +100,21 @@
       </article>
 
       <article class="card today-card" id="todayCard"></article>
+
+      <!-- ===== 등·하원 폰 알림 (PWA Web Push) ===== -->
+      <article class="card push-card" id="pushCard">
+        <div class="push-row">
+          <span class="push-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M6.5 16.5h11l-1.3-2V10a4.2 4.2 0 1 0-8.4 0v4.5Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>
+          </span>
+          <div class="push-text">
+            <strong id="pushTitle">등·하원 폰 알림</strong>
+            <small id="pushDesc">등원·하원이 처리되면 이 폰으로 바로 알려드려요.</small>
+          </div>
+          <button type="button" class="push-btn" id="pushToggleBtn">알림 켜기</button>
+        </div>
+        <p class="push-hint" id="pushHint" hidden></p>
+      </article>
 
       <article class="card attendance-card">
         <div class="seg-head">

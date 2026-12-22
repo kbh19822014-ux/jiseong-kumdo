@@ -1,0 +1,33 @@
+{
+  "name": "진성검도관 학부모 웹앱",
+  "short_name": "진성검도관",
+  "description": "진성검도관 학부모 웹앱 — 등·하원 알림, 도장 일정, 미션·장비, 수련앨범",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/app.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F2342",
+  "theme_color": "#0F2342",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

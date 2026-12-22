@@ -2005,6 +2005,7 @@
       rpcCall('instructor_attendance_set', { p_pin: ADMIN.pin, p_student_id: kidId, p_action: actMap[act] || act })
         .then(function () {
           showToast(nm + actTxt + ' · 학부모 화면에 반영됩니다');
+          if (act === 'in' || act === 'out') sendAttendancePush(kidId, act, nm);
           return adminRefreshRoster();
         })
         .then(reloadMyData)
@@ -2034,6 +2035,20 @@
     saveState();
     refreshAll();
     showToast(msg);
+  }
+
+  /* 등·하원 처리 직후 학부모/아이 폰으로 웹 푸시 발송 (send-push Edge Function) */
+  function sendAttendancePush(kidId, action, nm) {
+    if (!sb || !sb.functions || !sb.functions.invoke) return;
+    sb.functions.invoke('send-push', {
+      body: { pin: ADMIN.pin, student_id: kidId, action: action }
+    }).then(function (res) {
+      if (res.error || !res.data || res.data.error) return;
+      var d = res.data;
+      if (d.sent > 0) {
+        showToast(nm + (action === 'in' ? ' 등원 처리 · 폰 알림 ' + d.sent + '건 발송' : ' 하원 처리 · 폰 알림 ' + d.sent + '건 발송'));
+      }
+    }).catch(function () { /* 알림 실패가 등·하원 처리를 막지 않는다 */ });
   }
 
   /* ----- 급수/단수 변경 · 칭찬 스티커 지급 · 장비 장착 · 레벨업 ----- */
@@ -2487,6 +2502,9 @@
         $('#authUserSub').textContent = '간편 로그인 · 이름 + 4자리 번호';
       }
     }
+    if (!logged) PUSH.syncedFor = '';
+    pushSyncIfNeeded();
+    renderPushCard();
     updateModeNote();
   }
   function updateModeNote() {
@@ -2621,6 +2639,213 @@
     if (!silent) showToast('로그아웃했습니다');
   }
 
+  /* =============== 등·하원 폰 알림 (PWA Web Push · Service Worker) =============== */
+  var PUSH = { reg: null, sub: null, busy: false, syncedFor: '' };
+  var PUSH_SW_URL = '/sw.js';
+
+  function pushVapidKey() {
+    return ((window.JINSEONG_SUPABASE || {}).vapidPublicKey) || '';
+  }
+  function pushSupported() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+  }
+  function pushIsIOS() {
+    var ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function pushIsStandalone() {
+    if (navigator.standalone === true) return true;
+    return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  }
+  function pushLoggedIn() { return !!(authSession || PIN_SESSION) && myChildren.length > 0; }
+  function pushIsOn() {
+    return !!(PUSH.sub && pushSupported() && Notification.permission === 'granted');
+  }
+  function pushB64UrlToBytes(base64String) {
+    var n = base64String.length % 4;
+    var padded = base64String + '===='.slice(0, (4 - n) % 4);
+    var b64 = padded.replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(b64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function pushBytesToB64Url(buf) {
+    if (!buf) return '';
+    var bytes = new Uint8Array(buf);
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function pushEnsureSw() {
+    if (PUSH.reg && PUSH.reg.active) return Promise.resolve(PUSH.reg);
+    if (!('serviceWorker' in navigator)) return Promise.reject(new Error('이 브라우저는 앱 알림을 지원하지 않아요'));
+    return navigator.serviceWorker.register(PUSH_SW_URL).then(function (reg) {
+      PUSH.reg = reg;
+      return navigator.serviceWorker.ready;
+    });
+  }
+  function pushRefreshState() {
+    if (!pushSupported()) { PUSH.sub = null; renderPushCard(); return; }
+    pushEnsureSw().then(function (reg) {
+      return reg.pushManager.getSubscription();
+    }).then(function (sub) {
+      PUSH.sub = sub || null;
+      renderPushCard();
+    }).catch(function () { PUSH.sub = null; renderPushCard(); });
+  }
+  function pushSubKeys(sub) {
+    return {
+      p256dh: sub.getKey ? pushBytesToB64Url(sub.getKey('p256dh')) : '',
+      auth: sub.getKey ? pushBytesToB64Url(sub.getKey('auth')) : ''
+    };
+  }
+  function pushSaveForChildren(sub) {
+    if (!myChildren.length) return Promise.reject(new Error('로그인 정보가 없어요'));
+    var keys = pushSubKeys(sub);
+    var pinMode = !authSession && !!PIN_SESSION;
+    return Promise.all(myChildren.map(function (c) {
+      return rpcCall('save_push_subscription', {
+        p_student_id: c.id,
+        p_endpoint: sub.endpoint,
+        p_p256dh: keys.p256dh,
+        p_auth: keys.auth,
+        p_user_agent: String(navigator.userAgent || '').slice(0, 300),
+        p_pin_name: pinMode ? PIN_SESSION.name : null,
+        p_pin: pinMode ? PIN_SESSION.pin : null
+      });
+    })).then(function () { return true; });
+  }
+  function pushSyncIfNeeded() {
+    if (!PUSH.sub || !pushLoggedIn() || !pushSupported() || Notification.permission !== 'granted') return;
+    var key = myChildren.map(function (c) { return c.id; }).join(',');
+    if (PUSH.syncedFor === key) return;
+    PUSH.syncedFor = key;
+    pushSaveForChildren(PUSH.sub).catch(function () { PUSH.syncedFor = ''; });
+  }
+  function renderPushCard() {
+    var card = $('#pushCard');
+    if (!card) return;
+    var title = $('#pushTitle'), desc = $('#pushDesc'), btn = $('#pushToggleBtn'), hint = $('#pushHint');
+    if (!title || !desc || !btn || !hint) return;
+    pushSyncIfNeeded();
+    var on = pushIsOn();
+    hint.hidden = true; hint.innerHTML = '';
+    btn.disabled = false;
+    btn.classList.toggle('on', on);
+    card.classList.toggle('on', on);
+
+    if (!pushSupported()) {
+      title.textContent = '등·하원 폰 알림';
+      desc.textContent = '이 브라우저는 웹 알림을 지원하지 않아요.';
+      btn.textContent = '지원 안 함';
+      btn.disabled = true;
+      return;
+    }
+    if (pushIsIOS() && !pushIsStandalone()) {
+      card.classList.remove('on');
+      btn.classList.remove('on');
+      title.textContent = '등·하원 폰 알림 (아이폰)';
+      desc.textContent = '아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요.';
+      btn.textContent = '켜는 방법';
+      hint.hidden = false;
+      hint.innerHTML = '사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b> → 홈 화면의 <b>진성검도관</b> 앱을 열고 <b>알림 켜기</b>를 눌러 주세요.';
+      return;
+    }
+    if (on) {
+      title.textContent = '등·하원 폰 알림 켜짐';
+      desc.textContent = '등원·하원이 처리되면 이 폰으로 바로 알려드려요.';
+      btn.textContent = '알림 끄기';
+      return;
+    }
+    if (!pushLoggedIn()) {
+      title.textContent = '등·하원 폰 알림';
+      desc.textContent = '로그인하면 등원·하원 때 이 폰으로 바로 알려드려요.';
+      btn.textContent = '알림 켜기';
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      title.textContent = '등·하원 폰 알림';
+      desc.textContent = '브라우저에서 알림 권한이 꺼져 있어요.';
+      btn.textContent = '알림 켜기';
+      btn.disabled = true;
+      hint.hidden = false;
+      hint.innerHTML = '주소창 옆 <b>자물쇠(사이트 설정)</b>에서 <b>알림</b>을 <b>허용</b>으로 바꾼 뒤 다시 열어 주세요.';
+      return;
+    }
+    title.textContent = '등·하원 폰 알림';
+    desc.textContent = '등원·하원이 처리되면 이 폰으로 바로 알려드려요.';
+    btn.textContent = '알림 켜기';
+  }
+  function pushEnable() {
+    if (PUSH.busy) return;
+    if (!pushSupported()) { showToast('이 브라우저는 앱 알림을 지원하지 않아요'); return; }
+    if (pushIsIOS() && !pushIsStandalone()) {
+      renderPushCard();
+      showToast('공유 → 홈 화면에 추가 후 앱에서 알림을 켜 주세요');
+      return;
+    }
+    if (!pushLoggedIn()) { showToast('먼저 카카오 로그인 또는 간편 로그인을 해 주세요'); return; }
+    if (!pushVapidKey()) { showToast('알림 설정을 불러오지 못했어요'); return; }
+    PUSH.busy = true;
+    var btn = $('#pushToggleBtn'); if (btn) btn.disabled = true;
+    Notification.requestPermission().then(function (perm) {
+      if (perm !== 'granted') {
+        renderPushCard();
+        showToast(perm === 'denied' ? '브라우저 알림 권한이 거부됐어요. 사이트 설정에서 허용으로 바꿔 주세요' : '알림을 받으려면 권한을 허용해 주세요');
+        return null;
+      }
+      return pushEnsureSw().then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (existing) {
+          if (existing) return existing;
+          return reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: pushB64UrlToBytes(pushVapidKey())
+          });
+        });
+      }).then(function (sub) {
+        PUSH.sub = sub;
+        return pushSaveForChildren(sub).then(function () {
+          PUSH.syncedFor = myChildren.map(function (c) { return c.id; }).join(',');
+          return true;
+        });
+      });
+    }).then(function (saved) {
+      if (saved) showToast('등·하원 폰 알림을 켰어요');
+    }).catch(function (e) {
+      showToast('알림을 켜지 못했어요: ' + ((e && e.message) || '브라우저 오류'));
+    }).then(function () {
+      PUSH.busy = false;
+      renderPushCard();
+    });
+  }
+  function pushDisable() {
+    if (PUSH.busy) return;
+    PUSH.busy = true;
+    var sub = PUSH.sub;
+    var endpoint = sub ? sub.endpoint : '';
+    var pinMode = !authSession && !!PIN_SESSION;
+    var reqs = (myChildren || []).map(function (c) {
+      return rpcCall('delete_push_subscription', {
+        p_student_id: c.id, p_endpoint: endpoint,
+        p_pin_name: pinMode ? PIN_SESSION.name : null,
+        p_pin: pinMode ? PIN_SESSION.pin : null
+      }).catch(function () { return null; });
+    });
+    Promise.all(reqs).then(function () {
+      if (sub && sub.unsubscribe) return sub.unsubscribe();
+    }).catch(function () {}).then(function () {
+      PUSH.sub = null;
+      PUSH.syncedFor = '';
+      PUSH.busy = false;
+      renderPushCard();
+      showToast('등·하원 폰 알림을 껐어요');
+    });
+  }
+  function pushToggle() {
+    if (pushIsOn()) pushDisable(); else pushEnable();
+  }
+
   /* ----- 실서버 자녀 데이터 → 화면 상태 ----- */
   function applyRealChildren() {
     var prevActive = state.activeKid;
@@ -2752,6 +2977,8 @@
       openTopNotice();
       if (NOTICES[0]) showToast('도장 공지 · ' + NOTICES[0].title);
     });
+    var pushToggleBtn = $('#pushToggleBtn');
+    if (pushToggleBtn) pushToggleBtn.addEventListener('click', pushToggle);
 
     // 학부모 로그인 (카카오 OAuth) · 자녀 1회 연결
     var kakaoBtn = $('#kakaoLoginBtn');
@@ -2855,6 +3082,7 @@
     if (!state.albumSeen) $('#albumTabDot').classList.remove('off');
     // 실서버(Supabase): 공개 데이터 먼저 불러오고, 로그인 세션 복원
     setAuthUI();
+    if (pushSupported()) pushRefreshState(); else renderPushCard();
     loadNoticesFromDB();
     loadAlbumFromDB();
     authInit();
