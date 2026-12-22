@@ -153,15 +153,8 @@
   var EVENTS = [];
   var EV_TYPE_LABEL = { exam: '심사', contest: '대회', closed: '휴관', event: '행사·특강', workshop: '강습회' };
 
-  var BASE_ALBUM = [
-    { id: 'a1', type: 'photo', cls: 'kids', date: '2026-12-19', title: '토요일 기본기 수련', comment: '기본기 발차기·머리치기 자세가 많이 좋아졌습니다!', scene: 'swing', kid: 'dokyung' },
-    { id: 'a2', type: 'video', cls: 'youth', date: '2026-12-18', title: '청소년부 죽도 대련', comment: '죽도 끝까지 집중하는 모습이 눈에 띕니다. 상대를 배려하는 예의도 함께 자라고 있어요.', scene: 'duel', duration: '0:24' },
-    { id: 'a3', type: 'photo', cls: 'event', date: '2026-12-13', title: '제29회 정기 승급심사', comment: '긴장한 가운데서도 발도 소리가 또렷했습니다. 모두 수고 많았어요!', scene: 'exam' },
-    { id: 'a4', type: 'photo', cls: 'kids', date: '2026-12-12', title: '처음 호면 쓰기 연습', comment: '처음 호면을 쓴 도은이가 끝까지 잘 버텼습니다. 이제 진짜 검도인의 얼굴이에요.', scene: 'group', kid: 'doeun' },
-    { id: 'a5', type: 'video', cls: 'adult', date: '2026-12-11', title: '성인부 발도 연습', comment: '발도 때의 호흡이 안정되었습니다. 어깨 힘을 조금만 더 빼 보세요.', scene: 'swing2', duration: '0:31' },
-    { id: 'a6', type: 'photo', cls: 'youth', date: '2026-12-05', title: '토요일 합동 연무', comment: '선배와 후배가 함께 기본기를 맞춰 보았습니다. 서로 인사하는 모습이 참 보기 좋았어요.', scene: 'group2' },
-    { id: 'a7', type: 'photo', cls: 'event', date: '2026-11-22', title: '가을 한마음 대회', comment: '끝까지 최선을 다한 관원 모두에게 박수를 보냅니다.', scene: 'trophy' }
-  ];
+  // 수련앨범은 DB(album_items)에서만 불러옵니다. 샘플 데이터는 넣지 않습니다.
+  var BASE_ALBUM = [];
 
   /* =============== 상태 =============== */
   var STORAGE_KEY = 'jinseong-kendo-app-v1';
@@ -1885,6 +1878,10 @@
     var list = $('#albumList');
     if (!filtered.length) {
       list.innerHTML = '';
+      var emptyText = $('#albumEmptyText');
+      if (emptyText) {
+        emptyText.textContent = items.length ? '조건에 맞는 수련 기록이 없습니다.' : '아직 올라온 수련 사진·영상이 없습니다. 사범님이 올려 주시면 여기에 보여 드릴게요.';
+      }
       $('#albumEmpty').hidden = false;
       return;
     }

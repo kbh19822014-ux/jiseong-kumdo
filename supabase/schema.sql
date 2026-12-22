@@ -994,21 +994,8 @@ on conflict (slug) do nothing;
 -- (2026-12-23) 초기 샘플 공지·일정 시드는 삭제했습니다. 공지·일정은 앱(사범님 모드)에서 등록합니다.
 -- 앱(app.js)은 샘플 데이터 없이 notices_schedules 테이블에서만 공지·일정을 불러옵니다.
 
--- 수련앨범 (사진 없이 일러스트 장면으로 보여 줄 기본 기록)
-insert into public.album_items (title, comment, class_key, student_id, media_type, duration, scene, taken_on)
-select v.title, v.comment, v.class_key,
-       (select id from public.students s where s.slug = v.kid_slug),
-       v.media_type, v.duration, v.scene, v.taken_on::date
-from (values
-  ('토요일 기본기 수련', '기본기 발차기·머리치기 자세가 많이 좋아졌습니다!', 'kids', 'dokyung', 'photo', null::text, 'swing', '2026-12-19'),
-  ('청소년부 죽도 대련', '죽도 끝까지 집중하는 모습이 눈에 띕니다. 상대를 배려하는 예의도 함께 자라고 있어요.', 'youth', null, 'video', '0:24', 'duel', '2026-12-18'),
-  ('제29회 정기 승급심사', '긴장한 가운데서도 발도 소리가 또렷했습니다. 모두 수고 많았어요!', 'event', null, 'photo', null, 'exam', '2026-12-13'),
-  ('처음 호면 쓰기 연습', '처음 호면을 쓴 도은이가 끝까지 잘 버텼습니다. 이제 진짜 검도인의 얼굴이에요.', 'kids', 'doeun', 'photo', null, 'group', '2026-12-12'),
-  ('성인부 발도 연습', '발도 때의 호흡이 안정되었습니다. 어깨 힘을 조금만 더 빼 보세요.', 'adult', null, 'video', '0:31', 'swing2', '2026-12-11'),
-  ('토요일 합동 연무', '선배와 후배가 함께 기본기를 맞춰 보았습니다. 서로 인사하는 모습이 참 보기 좋았어요.', 'youth', null, 'photo', null, 'group2', '2026-12-05'),
-  ('가을 한마음 대회', '끝까지 최선을 다한 관원 모두에게 박수를 보냅니다.', 'event', null, 'photo', null, 'trophy', '2026-11-22')
-) as v(title, comment, class_key, kid_slug, media_type, duration, scene, taken_on)
-where not exists (select 1 from public.album_items);
+-- (2026-12-23) 초기 샘플 수련앨범 시드도 삭제했습니다. 앨범은 앱(사범님 모드)에서 올린 사진·영상만 보여 줍니다.
+-- 앱(app.js)은 샘플 데이터 없이 album_items 테이블에서만 수련앨범을 불러옵니다.
 
 -- =====================================================================
 -- 등·하원 웹 푸시(PWA Web Push) — push_subscriptions · RPC (2026-12-22)
