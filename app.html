@@ -60,6 +60,21 @@
           </div>
           <button type="button" class="btn-kakao" id="kakaoLoginBtn">카카오로 로그인</button>
         </div>
+        <div class="auth-pin" id="pinLoginBox">
+          <button type="button" class="auth-pin-toggle" id="pinToggleBtn" aria-expanded="false" aria-controls="pinForm">
+            <span class="pin-key" aria-hidden="true">#</span>
+            <span class="pin-toggle-text">카톡 없는 아이 · 이름 + 4자리 번호 로그인</span>
+            <svg class="pin-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <form class="auth-match auth-pin-form" id="pinForm" hidden novalidate>
+            <strong>이름 + 4자리 번호 <em>간편 로그인</em></strong>
+            <small>카카오 계정이 없는 아이도 이름과 사범님이 정해 준 4자리 번호로 로그인할 수 있어요.</small>
+            <input type="text" id="pinName" placeholder="이름 (예: 김도은)" autocomplete="off" maxlength="30">
+            <input type="password" id="pinCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 번호 (예: 2222)" autocomplete="off" aria-label="4자리 간편번호">
+            <button type="submit" class="btn btn-navy btn-block">간편 로그인</button>
+            <p class="auth-msg" id="pinMsg" hidden></p>
+          </form>
+        </div>
         <div class="auth-row" id="authUser" hidden>
           <span class="kid-avatar" id="authUserAvatar">부</span>
           <div class="auth-text">
@@ -267,6 +282,72 @@
       <div class="admin-summary" id="adminSummary"></div>
 
       <div class="roster" id="adminRoster"></div>
+
+      <article class="card add-kid-card">
+        <div class="seg-head">
+          <h2>새 관원 등록</h2>
+          <span class="seg-sub">간편번호를 비우면 자동 4자리</span>
+        </div>
+        <form id="addKidForm" class="add-kid-form" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>이름 <em>필수</em></span>
+              <input type="text" id="akName" placeholder="예) 홍길동" autocomplete="off" maxlength="30">
+            </label>
+            <label class="field">
+              <span>간편번호 <em>숫자 4자리 · 선택</em></span>
+              <input type="text" id="akPin" inputmode="numeric" maxlength="4" placeholder="비우면 자동" autocomplete="off">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>학년</span>
+              <input type="text" id="akGrade" placeholder="예) 초1" autocomplete="off" maxlength="12">
+            </label>
+            <label class="field">
+              <span>반</span>
+              <select id="akClass">
+                <option value="유초등부">유초등부</option>
+                <option value="청소년부">청소년부</option>
+                <option value="성인부">성인부</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>수업 시간</span>
+              <input type="text" id="akTime" placeholder="예) 16:00 – 17:00" autocomplete="off" maxlength="30">
+            </label>
+            <label class="field">
+              <span>급수·단수</span>
+              <select id="akRank">
+                <option value="무급">무급</option>
+                <option value="5급">5급</option>
+                <option value="4급">4급</option>
+                <option value="3급">3급</option>
+                <option value="2급">2급</option>
+                <option value="1급">1급</option>
+                <option value="초단">초단</option>
+                <option value="2단">2단</option>
+                <option value="3단">3단</option>
+                <option value="4단">4단</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>학부모 이름 <em>선택</em></span>
+              <input type="text" id="akParent" placeholder="예) 홍길동" autocomplete="off" maxlength="30">
+            </label>
+            <label class="field">
+              <span>학부모 연락처 <em>선택</em></span>
+              <input type="tel" id="akPhone" placeholder="010-0000-0000" autocomplete="off" maxlength="20">
+            </label>
+          </div>
+          <button type="submit" class="btn btn-navy btn-block">관원 등록</button>
+          <p class="auth-msg" id="addKidMsg" hidden></p>
+        </form>
+      </article>
 
       <div class="admin-tools">
         <span>오늘 <b id="adminTodayLabel"></b> · 처리 시각은 현재 시각으로 기록됩니다</span>

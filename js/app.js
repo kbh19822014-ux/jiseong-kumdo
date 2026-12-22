@@ -18,6 +18,12 @@
   var realtimeChannel = null;
   var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [] };
 
+  /* =============== 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호) =============== */
+  var PIN_KEY = 'jinseong-kendo-pin-v1';
+  var PIN_SESSION = null;      // { name, pin, studentId } — 이름 + 4자리 번호 로그인 세션
+  var pinPollTimer = null;     // 익명 로그인은 실시간 채널 대신 주기적으로 서버 재조회
+  var PIN_POLL_MS = 30000;
+
   /* =============== 공통 유틸 =============== */
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -42,6 +48,8 @@
     doeun: { id: 'doeun', name: '김도은', grade: '초3', clsName: '유초등부', initial: '은', absences: [9], classTime: '16:00 – 17:00' }
   };
   var KID_ORDER = ['dokyung', 'doeun'];
+  var DEMO_KIDS = KIDS;                 // 체험 모드 원본 (간편 로그아웃 시 되돌리기용)
+  var DEMO_KID_ORDER = KID_ORDER.slice();
 
   /* =============== 급수/단수 · 수련 레벨 · 칭찬 스티커 · 검도 장비 =============== */
   var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단'];
@@ -1675,7 +1683,7 @@
     var st = t.status === 'in' || t.status === 'out' ? t.status : 'none';
     return {
       id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
-      initial: initialOf(r.name), rank: r.rank || '무급',
+      initial: initialOf(r.name), rank: r.rank || '무급', student_pin: r.student_pin || '',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
       unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
@@ -1750,6 +1758,11 @@
           '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
           '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
         '</div>' +
+        '<div class="roster-pin">' +
+          '<label><span>간편번호<em>이름 + 4자리 로그인</em></span>' +
+          '<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" data-pin="' + id + '" value="' + esc(s.student_pin || '') + '" placeholder="미설정" aria-label="' + esc(s.name) + ' 간편번호 4자리"></label>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-pin-save="' + id + '">저장</button>' +
+        '</div>' +
         '<div class="roster-actions">' + actions + '</div>' +
         '<div class="sticker-give">' +
           '<select data-reason="' + id + '" aria-label="' + esc(s.name) + ' 칭찬 사유 선택">' + reasonOpts + '</select>' +
@@ -1773,6 +1786,58 @@
         giveSticker(id, ui.reason[id] || PRAISE_REASONS[0]);
       });
     });
+    $all('[data-pin-save]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-pin-save');
+        var inp = roster.querySelector('[data-pin="' + id + '"]');
+        saveStudentPin(id, ((inp && inp.value) || '').trim());
+      });
+    });
+  }
+
+  /* ----- 사범님 모드: 관원 간편번호(4자리) 변경 · 새 관원 등록 ----- */
+  function saveStudentPin(kidId, pin) {
+    var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+    if (!rs) return;
+    if (pin !== '' && !/^[0-9]{4}$/.test(pin)) { showToast('간편번호는 숫자 4자리로 입력해 주세요'); return; }
+    if ((rs.student_pin || '') === pin) { showToast('바뀐 간편번호가 없습니다'); return; }
+    rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: { student_pin: pin } })
+      .then(function () {
+        showToast(rs.name + ' 간편번호 ' + (pin ? '저장됨 · 이름 + 번호 로그인 가능' : '해제됨'));
+        return adminRefreshRoster();
+      })
+      .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
+  }
+
+  function handleAddKidSubmit(e) {
+    e.preventDefault();
+    var msgEl = $('#addKidMsg');
+    function fail(msg) { if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; } showToast(msg); }
+    if (msgEl) msgEl.hidden = true;
+    var name = ($('#akName').value || '').trim();
+    var pin = ($('#akPin').value || '').replace(/\D/g, '');
+    if (!name) { fail('관원 이름을 입력해 주세요'); $('#akName').focus(); return; }
+    if (pin && !/^[0-9]{4}$/.test(pin)) { fail('간편번호는 숫자 4자리로 입력해 주세요'); $('#akPin').focus(); return; }
+    if (!sb || !ADMIN.unlocked) { fail('서버 연결 후 사범님 모드에서 등록할 수 있습니다'); return; }
+    var patch = {
+      name: name,
+      grade: ($('#akGrade').value || '').trim(),
+      class_name: $('#akClass').value,
+      class_time: ($('#akTime').value || '').trim(),
+      rank: $('#akRank').value,
+      parent_name: ($('#akParent').value || '').trim(),
+      parent_phone: ($('#akPhone').value || '').trim()
+    };
+    if (pin) patch.student_pin = pin;
+    var btn = e.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
+      showToast('👏 ' + row.name + ' 등록 완료 · 간편번호 ' + row.student_pin);
+      e.target.reset();
+      return adminRefreshRoster();
+    }).catch(function (err) {
+      fail('등록 실패: ' + ((err && err.message) || err));
+    }).then(function () { if (btn) btn.disabled = false; });
   }
 
   function loadInquiries() {
@@ -2053,7 +2118,11 @@
         return;
       }
       var equipNext = !g.equipped[gearId];
-      rpcCall('parent_equip_gear', { p_student_id: kidId, p_gear_id: gearId, p_equip: equipNext }).then(function (row) {
+      var pinMode = PIN_SESSION && !authSession;
+      var call = pinMode
+        ? rpcCall('student_pin_equip_gear', { p_name: PIN_SESSION.name, p_pin: PIN_SESSION.pin, p_gear_id: gearId, p_equip: equipNext })
+        : rpcCall('parent_equip_gear', { p_student_id: kidId, p_gear_id: gearId, p_equip: equipNext });
+      call.then(function (row) {
         applyStudentRow(row);
         refreshAll();
         if (ui.tab === 'mission') renderMission();
@@ -2084,7 +2153,11 @@
     if (unlockedCount(kidId) < GEAR_IDS.length) return;
     var k = KIDS[kidId];
     if (realMode && sb) {
-      rpcCall('parent_level_up', { p_student_id: kidId }).then(function (row) {
+      var pinMode = PIN_SESSION && !authSession;
+      var call = pinMode
+        ? rpcCall('student_pin_level_up', { p_name: PIN_SESSION.name, p_pin: PIN_SESSION.pin })
+        : rpcCall('parent_level_up', { p_student_id: kidId });
+      call.then(function (row) {
         applyStudentRow(row);
         ui.levelUpFx = kidId;
         ui.logExpanded = false;
@@ -2362,6 +2435,10 @@
   function afterAuthChange() {
     if (authSession) {
       loadMyChildren();
+    } else if (PIN_SESSION) {
+      // 새로고침 후에도 이름 + 4자리 번호 로그인 유지
+      pinRefresh().then(function () { setAuthUI(); });
+      startPinPolling();
     } else {
       realMode = false;
       myChildren = [];
@@ -2373,8 +2450,8 @@
     sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: 'https://jskumdo.kr/app.html' } });
   }
   function logout() {
-    if (!sb) return;
-    sb.auth.signOut();
+    if (PIN_SESSION) pinLogout(false);
+    if (authSession && sb) sb.auth.signOut();
   }
   function loadMyChildren() {
     return sb.from('students').select('*').neq('status', 'left').order('created_at').then(function (res) {
@@ -2387,25 +2464,37 @@
   function setAuthUI() {
     var guest = $('#authGuest'), user = $('#authUser'), match = $('#matchForm');
     if (!guest || !user || !match) return;
-    var logged = !!authSession;
+    var logged = !!authSession || !!PIN_SESSION;
     guest.hidden = logged;
     user.hidden = !logged;
-    match.hidden = !logged || myChildren.length > 0;
+    match.hidden = !authSession || myChildren.length > 0;
+    var pinBox = $('#pinLoginBox');
+    if (pinBox) pinBox.hidden = logged;
     if (logged) {
-      var meta = (authSession.user && authSession.user.user_metadata) || {};
-      var nick = meta.full_name || meta.name || meta.nickname || meta.preferred_username || (authSession.user.email ? String(authSession.user.email).split('@')[0] : '학부모');
-      $('#authUserName').textContent = nick + ' 님';
-      $('#authUserAvatar').textContent = initialOf(nick);
-      $('#authUserSub').textContent = myChildren.length
-        ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
-        : '자녀를 처음 한 번만 연결해 주세요';
+      if (authSession) {
+        var meta = (authSession.user && authSession.user.user_metadata) || {};
+        var nick = meta.full_name || meta.name || meta.nickname || meta.preferred_username || (authSession.user.email ? String(authSession.user.email).split('@')[0] : '학부모');
+        $('#authUserName').textContent = nick + ' 님';
+        $('#authUserAvatar').textContent = initialOf(nick);
+        $('#authUserSub').textContent = myChildren.length
+          ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
+          : '자녀를 처음 한 번만 연결해 주세요';
+      } else {
+        var child = myChildren[0];
+        var cname = child ? child.name : (PIN_SESSION.name || '관원');
+        $('#authUserName').textContent = cname + ' 어린이';
+        $('#authUserAvatar').textContent = child ? child.initial : initialOf(cname);
+        $('#authUserSub').textContent = '간편 로그인 · 이름 + 4자리 번호';
+      }
     }
     updateModeNote();
   }
   function updateModeNote() {
     var el = $('#homeModeNote');
     if (!el) return;
-    if (realMode) {
+    if (realMode && PIN_SESSION && !authSession) {
+      el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+    } else if (realMode) {
       el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else {
       el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 아이의 등·하원이 실시간으로 연결됩니다.</span>';
@@ -2429,6 +2518,107 @@
       msgEl.textContent = (err && err.message) || '연결에 실패했습니다.';
       msgEl.hidden = false;
     });
+  }
+
+  /* ----- 간편 로그인: 이름 + 4자리 번호 (카톡 없는 아이) ----- */
+  function loadPinSession() {
+    try {
+      var raw = localStorage.getItem(PIN_KEY);
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      if (s && s.name && s.pin && /^\d{4}$/.test(String(s.pin))) {
+        return { name: String(s.name), pin: String(s.pin), studentId: s.studentId || null };
+      }
+    } catch (e) { /* noop */ }
+    return null;
+  }
+  function savePinSession() {
+    try {
+      if (PIN_SESSION) localStorage.setItem(PIN_KEY, JSON.stringify(PIN_SESSION));
+      else localStorage.removeItem(PIN_KEY);
+    } catch (e) { /* noop */ }
+  }
+  function pinMsgShow(text) {
+    var el = $('#pinMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function handlePinSubmit(e) {
+    e.preventDefault();
+    var name = (($('#pinName') && $('#pinName').value) || '').trim();
+    var pin = (($('#pinCode') && $('#pinCode').value) || '').replace(/\D/g, '');
+    if (!name) { pinMsgShow('아이 이름을 입력해 주세요.'); $('#pinName').focus(); return; }
+    if (!/^\d{4}$/.test(pin)) { pinMsgShow('4자리 숫자 번호를 입력해 주세요.'); $('#pinCode').focus(); return; }
+    pinMsgShow('');
+    if (!sb) { pinMsgShow('서버에 연결할 수 없습니다.'); return; }
+    var btn = $('#pinForm button[type="submit"]');
+    if (btn) btn.disabled = true;
+    rpcCall('student_pin_login', { p_name: name, p_pin: pin }).then(function (data) {
+      if (!data || !data.student) throw new Error('이름 또는 4자리 번호가 올바르지 않습니다.');
+      PIN_SESSION = { name: name, pin: pin, studentId: data.student.id };
+      savePinSession();
+      applyPinData(data);
+      startPinPolling();
+      if ($('#pinCode')) $('#pinCode').value = '';
+      pinMsgShow('');
+      showToast(data.student.name + ' 간편 로그인! 오늘의 등·하원을 확인하세요');
+    }).catch(function (err) {
+      pinMsgShow((err && err.message) || '로그인에 실패했습니다.');
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+  function applyPinData(data) {
+    myChildren = [mapStudent(data.student)];
+    applyRealChildren();
+    applyAttendanceRows(data.attendance || []);
+    setAuthUI();
+    if (ui.tab === 'mission') renderMission();
+    if (ui.tab === 'album') renderAlbum();
+    if (ui.tab === 'schedule') renderSchedule();
+    if (ui.tab === 'notice') renderNotices();
+  }
+  function pinRefresh() {
+    if (!sb || !PIN_SESSION) return Promise.resolve();
+    var ps = PIN_SESSION;
+    return rpcCall('student_pin_login', { p_name: ps.name, p_pin: ps.pin }).then(function (data) {
+      if (!PIN_SESSION || PIN_SESSION.pin !== ps.pin) return;
+      if (!data || !data.student) {
+        pinLogout(true);
+        showToast('간편 로그인이 해제되었습니다. 사범님께 문의해 주세요');
+        return;
+      }
+      applyPinData(data);
+    }).catch(function () { /* 네트워크 오류는 다음 주기에 다시 시도 */ });
+  }
+  function startPinPolling() {
+    if (pinPollTimer) clearInterval(pinPollTimer);
+    pinPollTimer = setInterval(function () {
+      if (!PIN_SESSION || authSession || document.hidden) return;
+      pinRefresh();
+    }, PIN_POLL_MS);
+  }
+  function stopPinPolling() {
+    if (pinPollTimer) clearInterval(pinPollTimer);
+    pinPollTimer = null;
+  }
+  function restoreDemoMode() {
+    KID_ORDER = DEMO_KID_ORDER.slice();
+    KIDS = DEMO_KIDS;
+    state = loadState();
+    realMode = false;
+    myChildren = [];
+    dbAttendance = {};
+    refreshAll();
+    if (ui.tab === 'mission') renderMission();
+    if (ui.tab === 'album') renderAlbum();
+  }
+  function pinLogout(silent) {
+    stopPinPolling();
+    PIN_SESSION = null;
+    try { localStorage.removeItem(PIN_KEY); } catch (e) { /* noop */ }
+    if (!authSession) restoreDemoMode();
+    setAuthUI();
+    if (!silent) showToast('로그아웃했습니다');
   }
 
   /* ----- 실서버 자녀 데이터 → 화면 상태 ----- */
@@ -2482,31 +2672,37 @@
     loadAttendanceLogs();
     subscribeRealtime();
   }
+  function applyAttendanceRows(rows) {
+    var ids = KID_ORDER.slice();
+    var next = {};
+    ids.forEach(function (id) { next[id] = {}; });
+    (rows || []).forEach(function (r) {
+      var rec = next[r.student_id];
+      if (!rec) return;
+      rec[r.date] = { status: r.status, inTime: kstHM(r.check_in_at), outTime: kstHM(r.check_out_at) };
+    });
+    dbAttendance = next;
+    var today = kstTodayIso();
+    ids.forEach(function (id) {
+      var lg = next[id][today];
+      if (!lg || lg.status === 'absent') state.attendance[id] = { status: 'none', inTime: null, outTime: null };
+      else state.attendance[id] = { status: lg.outTime ? 'out' : (lg.inTime ? 'in' : 'none'), inTime: lg.inTime, outTime: lg.outTime };
+    });
+    refreshAll();
+  }
   function loadAttendanceLogs() {
     if (!sb || !realMode) return;
+    if (PIN_SESSION && !authSession) return; // 간편 로그인은 RPC로 받아 온 출석 기록 사용
     var ids = KID_ORDER.slice();
     if (!ids.length) return;
     sb.from('attendance_logs').select('*').in('student_id', ids).order('date', { ascending: true }).then(function (res) {
       if (res.error || !res.data) return;
-      var next = {};
-      ids.forEach(function (id) { next[id] = {}; });
-      res.data.forEach(function (r) {
-        var rec = next[r.student_id];
-        if (!rec) return;
-        rec[r.date] = { status: r.status, inTime: kstHM(r.check_in_at), outTime: kstHM(r.check_out_at) };
-      });
-      dbAttendance = next;
-      var today = kstTodayIso();
-      ids.forEach(function (id) {
-        var lg = next[id][today];
-        if (!lg || lg.status === 'absent') state.attendance[id] = { status: 'none', inTime: null, outTime: null };
-        else state.attendance[id] = { status: lg.outTime ? 'out' : (lg.inTime ? 'in' : 'none'), inTime: lg.inTime, outTime: lg.outTime };
-      });
-      refreshAll();
+      applyAttendanceRows(res.data);
     });
   }
   function reloadMyData() {
     if (!sb || !realMode || !myChildren.length) return Promise.resolve();
+    if (PIN_SESSION && !authSession) return pinRefresh();
     var ids = myChildren.map(function (c) { return c.id; });
     return sb.from('students').select('*').in('id', ids).then(function (res) {
       if (res.error || !res.data) return;
@@ -2519,6 +2715,7 @@
   }
   function subscribeRealtime() {
     if (!sb || realtimeChannel) return;
+    if (PIN_SESSION && !authSession) return; // 익명 간편 로그인은 주기 조회(pinRefresh)로 갱신
     realtimeChannel = sb.channel('jinseong-kendo-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance_logs' }, function () { if (realMode) loadAttendanceLogs(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, function () { if (realMode) reloadMyData(); })
@@ -2563,6 +2760,24 @@
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
     var matchForm = $('#matchForm');
     if (matchForm) matchForm.addEventListener('submit', handleMatchSubmit);
+
+    // 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호)
+    var pinToggle = $('#pinToggleBtn');
+    if (pinToggle) pinToggle.addEventListener('click', function () {
+      var form = $('#pinForm');
+      if (!form) return;
+      form.hidden = !form.hidden;
+      pinToggle.setAttribute('aria-expanded', form.hidden ? 'false' : 'true');
+      if (!form.hidden) pinMsgShow('');
+      if (!form.hidden && $('#pinName')) { (($('#pinName').value) ? $('#pinCode') : $('#pinName')).focus(); }
+    });
+    var pinFormEl = $('#pinForm');
+    if (pinFormEl) pinFormEl.addEventListener('submit', handlePinSubmit);
+    var addKidForm = $('#addKidForm');
+    if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && PIN_SESSION && !authSession) pinRefresh();
+    });
 
     // 사범님 모드 PIN 잠금
     var pinForm = $('#adminPinForm');
@@ -2626,6 +2841,7 @@
   }
 
   function init() {
+    PIN_SESSION = loadPinSession();
     KID_ORDER.forEach(function (id) { syncUnlocks(id); });
     bind();
     renderKidSwitch();

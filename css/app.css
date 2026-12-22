@@ -768,6 +768,31 @@ ul{margin:0;padding:0;list-style:none}
 .auth-match input:focus{border-color:var(--navy-500);background:#fff}
 .auth-msg{font-size:11.5px;font-weight:700;color:var(--red);background:var(--red-soft);border-radius:9px;padding:7px 10px;line-height:1.4}
 
+/* ---------- 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호) ---------- */
+.auth-pin{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.auth-pin[hidden]{display:none}
+.auth-pin-toggle{display:flex;align-items:center;gap:8px;width:100%;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:9px 11px;cursor:pointer;font-family:var(--sans);text-align:left}
+.auth-pin-toggle:hover{background:#EEF3FA}
+.pin-key{width:26px;height:26px;border-radius:9px;flex:none;display:grid;place-items:center;background:var(--navy);color:var(--gold-soft);font-weight:900;font-size:13px;font-family:var(--sans)}
+.pin-toggle-text{flex:1;min-width:0;font-size:12px;font-weight:800;color:var(--navy);line-height:1.3}
+.pin-caret{width:16px;height:16px;flex:none;fill:none;stroke:var(--navy-500);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s}
+.auth-pin-toggle[aria-expanded="true"] .pin-caret{transform:rotate(180deg)}
+.auth-pin-form{margin-top:8px;padding-top:0;border-top:0}
+#pinCode{letter-spacing:.35em;text-align:center;font-weight:800;font-size:15px}
+#pinCode::placeholder{letter-spacing:0;font-weight:600;font-size:12.5px}
+
+/* ---------- 사범님 모드: 관원 간편번호 · 새 관원 등록 ---------- */
+.roster-pin{display:flex;align-items:center;gap:7px;margin-top:8px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:6px 8px 6px 10px}
+.roster-pin label{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.roster-pin span{font-size:10.5px;font-weight:800;color:var(--navy-700);white-space:nowrap;line-height:1.25}
+.roster-pin span em{display:block;font-style:normal;font-size:9px;font-weight:600;color:var(--muted)}
+.roster-pin input{flex:1;min-width:0;width:100%;border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:6px 8px;font-size:13px;font-weight:800;letter-spacing:.3em;text-align:center;color:var(--navy);outline:none;font-family:var(--sans)}
+.roster-pin input:focus{border-color:var(--navy-500)}
+.roster-pin input::placeholder{letter-spacing:0;font-weight:600;color:var(--muted);font-size:11px}
+.add-kid-card{padding:14px 15px}
+.add-kid-card .seg-head{margin-bottom:12px}
+.add-kid-form .field-row{margin-bottom:0}
+
 /* ---------- 사범님 모드 잠금 ---------- */
 .admin-lock{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:22px 18px}
 .admin-lock[hidden]{display:none}

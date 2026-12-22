@@ -22,6 +22,7 @@ create table if not exists public.students (
   parent_name text,
   parent_phone text,                      -- 숫자만 (예: 01077112851)
   parent_user_id uuid references auth.users(id) on delete set null,
+  student_pin text,                         -- 카톡 없는 아이 간편 로그인용 4자리 숫자 (미설정 null)
   mission_points integer not null default 0,   -- 이번 레벨 사이클 칭찬 스티커
   lifetime_points integer not null default 0,  -- 누적 칭찬 스티커
   level integer not null default 1,
@@ -573,6 +574,311 @@ end;
 $$;
 grant execute on function public.instructor_delete_album(text, uuid) to anon, authenticated;
 
+-- =====================================================================
+-- 진성검도관 학부모 웹앱 · 카톡 없는 아이용 '이름 + 4자리 번호' 간편 로그인
+-- 프로젝트: trrakwgrfysztxmblfqo (idempotent)
+-- =====================================================================
+
+-- 1) students.student_pin 컬럼 (숫자 4자리 또는 미설정 null)
+alter table public.students add column if not exists student_pin text;
+
+alter table public.students drop constraint if exists students_student_pin_check;
+alter table public.students add constraint students_student_pin_check
+  check (student_pin is null or student_pin ~ '^[0-9]{4}$');
+
+-- 시드: 김도경 1111 · 김도은 2222 (이미 번호가 있는 관원은 그대로 둠)
+update public.students set student_pin = '1111', updated_at = now()
+  where slug = 'dokyung' and student_pin is null;
+update public.students set student_pin = '2222', updated_at = now()
+  where slug = 'doeun' and student_pin is null;
+
+-- 2) 내부 헬퍼: 이름(트림)+간편번호로 관원 찾기
+create or replace function public._student_by_pin(p_name text, p_pin text)
+returns public.students
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select s.* from public.students s
+  where s.status <> 'left'
+    and s.student_pin is not null
+    and btrim(s.name) = btrim(coalesce(p_name, ''))
+    and s.student_pin = btrim(coalesce(p_pin, ''))
+  order by s.created_at
+  limit 1;
+$$;
+revoke execute on function public._student_by_pin(text, text) from public, anon, authenticated;
+
+-- 3) 간편 로그인: 관원 정보 + 최근 출석 기록 반환 (불일치 시 null)
+create or replace function public.student_pin_login(p_name text, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  att jsonb;
+begin
+  rec := public._student_by_pin(p_name, p_pin);
+  if rec.id is null then
+    return null;
+  end if;
+
+  select coalesce(jsonb_agg(x order by x->>'date'), '[]'::jsonb) into att
+  from (
+    select jsonb_build_object(
+      'student_id', a.student_id,
+      'date', a.date,
+      'status', a.status,
+      'check_in_at', a.check_in_at,
+      'check_out_at', a.check_out_at,
+      'note', a.note
+    ) as x
+    from public.attendance_logs a
+    where a.student_id = rec.id
+    order by a.date desc
+    limit 400
+  ) t;
+
+  return jsonb_build_object(
+    'student', to_jsonb(rec) - 'student_pin' - 'parent_name' - 'parent_phone' - 'parent_user_id',
+    'attendance', att
+  );
+end;
+$$;
+grant execute on function public.student_pin_login(text, text) to anon, authenticated;
+
+-- 4) 간편 로그인: 본인 장비 장착/해제
+create or replace function public.student_pin_equip_gear(p_name text, p_pin text, p_gear_id text, p_equip boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  eq jsonb;
+begin
+  rec := public._student_by_pin(p_name, p_pin);
+  if rec.id is null then
+    raise exception '이름 또는 간편번호가 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  if p_gear_id not in ('top','hakama','shinai','gasang','gap','tenugui','koteL','koteR','men') then
+    raise exception '알 수 없는 장비입니다.';
+  end if;
+  if p_gear_id = 'top' and p_equip = false then
+    return to_jsonb(rec) - 'student_pin' - 'parent_name' - 'parent_phone' - 'parent_user_id';
+  end if;
+  if p_equip and not (p_gear_id = any(rec.unlocked_gear)) then
+    raise exception '아직 해금되지 않은 장비입니다.';
+  end if;
+
+  eq := coalesce(rec.equipped_gear, '{}'::jsonb) || jsonb_build_object(p_gear_id, p_equip);
+  update public.students set equipped_gear = eq, updated_at = now() where id = rec.id;
+  select * into rec from public.students where id = rec.id;
+  return to_jsonb(rec) - 'student_pin' - 'parent_name' - 'parent_phone' - 'parent_user_id';
+end;
+$$;
+grant execute on function public.student_pin_equip_gear(text, text, text, boolean) to anon, authenticated;
+
+-- 5) 간편 로그인: 장비 9/9 완성 시 레벨업
+create or replace function public.student_pin_level_up(p_name text, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  new_lv integer;
+  new_stars integer;
+  new_log jsonb;
+  new_slog jsonb;
+  gear_ids text[] := array['top','hakama','shinai','gasang','gap','tenugui','koteL','koteR','men'];
+  cnt integer;
+  lv_names text[] := array['초심자','수련생','검객','사범후보','명인'];
+begin
+  rec := public._student_by_pin(p_name, p_pin);
+  if rec.id is null then
+    raise exception '이름 또는 간편번호가 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select count(*) into cnt from unnest(gear_ids) g where g = any(rec.unlocked_gear);
+  if cnt < 9 then
+    raise exception '장비 9/9 를 모두 모아야 레벨업할 수 있습니다.';
+  end if;
+
+  new_lv := coalesce(rec.level, 1) + 1;
+  new_stars := coalesce(rec.stars, 0) + 1;
+  new_log := jsonb_build_array(jsonb_build_object(
+      'date', to_char((now() at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD'),
+      'from', new_lv - 1, 'to', new_lv,
+      'name', lv_names[least(greatest(new_lv, 1), array_length(lv_names, 1))],
+      'stars', new_stars,
+      'cycleStickers', rec.mission_points,
+      'total', rec.lifetime_points
+    )) || coalesce(rec.level_log, '[]'::jsonb);
+  new_slog := jsonb_build_array(jsonb_build_object(
+      'date', to_char((now() at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD'),
+      'reason', '레벨업 훈장 · Lv.' || new_lv || ' ' || lv_names[least(greatest(new_lv, 1), array_length(lv_names, 1))] || ' 달성',
+      'delta', 0, 'kind', 'level'
+    )) || coalesce(rec.sticker_log, '[]'::jsonb);
+
+  update public.students set
+    level = new_lv,
+    stars = new_stars,
+    level_log = new_log,
+    sticker_log = new_slog,
+    mission_points = 0,
+    unlocked_gear = array['top']::text[],
+    equipped_gear = '{"top":true,"hakama":false,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
+    updated_at = now()
+  where id = rec.id;
+
+  select * into rec from public.students where id = rec.id;
+  return to_jsonb(rec) - 'student_pin' - 'parent_name' - 'parent_phone' - 'parent_user_id';
+end;
+$$;
+grant execute on function public.student_pin_level_up(text, text) to anon, authenticated;
+
+-- 6) 사범님 모드: 관원 정보 패치에 student_pin 조회/수정 지원
+create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_new_pin text;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.';
+  end if;
+
+  if p_patch ? 'student_pin' then
+    v_new_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+    if v_new_pin <> '' and v_new_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+  end if;
+
+  update public.students s set
+    name = coalesce(nullif(btrim(p_patch->>'name'), ''), s.name),
+    grade = coalesce(p_patch->>'grade', s.grade),
+    class_name = coalesce(p_patch->>'class_name', s.class_name),
+    class_time = coalesce(p_patch->>'class_time', s.class_time),
+    rank = coalesce(nullif(p_patch->>'rank', ''), s.rank),
+    parent_name = coalesce(p_patch->>'parent_name', s.parent_name),
+    parent_phone = coalesce(p_patch->>'parent_phone', s.parent_phone),
+    student_pin = case
+        when p_patch ? 'student_pin' then nullif(btrim(coalesce(p_patch->>'student_pin', '')), '')
+        else s.student_pin end,
+    mission_points = coalesce((p_patch->>'mission_points')::int, s.mission_points),
+    lifetime_points = coalesce((p_patch->>'lifetime_points')::int, s.lifetime_points),
+    level = coalesce((p_patch->>'level')::int, s.level),
+    stars = coalesce((p_patch->>'stars')::int, s.stars),
+    unlocked_gear = case
+        when p_patch ? 'unlocked_gear'
+          then coalesce((select array_agg(v) from jsonb_array_elements_text(p_patch->'unlocked_gear') v), array['top']::text[])
+        else s.unlocked_gear end,
+    equipped_gear = coalesce(p_patch->'equipped_gear', s.equipped_gear),
+    sticker_log = coalesce(p_patch->'sticker_log', s.sticker_log),
+    level_log = coalesce(p_patch->'level_log', s.level_log),
+    status = coalesce(nullif(p_patch->>'status', ''), s.status),
+    updated_at = now()
+  where s.id = p_student_id;
+
+  select * into rec from public.students where id = p_student_id;
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
+
+-- 7) 사범님 모드: 새 관원 등록 (간편번호 비우면 같은 이름과 겹치지 않는 4자리 자동 생성)
+create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.students;
+  v_name text;
+  v_pin text := '';
+  v_slug text;
+  i integer;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  v_name := btrim(coalesce(p_patch->>'name', ''));
+  if char_length(v_name) < 1 then
+    raise exception '관원 이름을 입력해 주세요.';
+  end if;
+
+  v_pin := btrim(coalesce(p_patch->>'student_pin', ''));
+  if v_pin = '' then
+    for i in 1..200 loop
+      v_pin := lpad(((random() * 9000)::int + 1000)::text, 4, '0');
+      exit when not exists (
+        select 1 from public.students s
+        where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+      );
+      v_pin := '';
+    end loop;
+    if v_pin = '' then
+      raise exception '간편번호를 자동으로 정하지 못했습니다. 4자리를 직접 입력해 주세요.';
+    end if;
+  else
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '간편번호는 숫자 4자리로 입력해 주세요.';
+    end if;
+    if exists (
+      select 1 from public.students s
+      where s.status <> 'left' and btrim(s.name) = v_name and s.student_pin = v_pin
+    ) then
+      raise exception '같은 이름·같은 간편번호 관원이 이미 있습니다. 다른 번호를 정해 주세요.';
+    end if;
+  end if;
+
+  v_slug := nullif(btrim(coalesce(p_patch->>'slug', '')), '');
+  if v_slug is null then
+    v_slug := 's' || substr(md5(random()::text || clock_timestamp()::text), 1, 8);
+  end if;
+
+  insert into public.students (
+    slug, name, grade, class_name, class_time, rank,
+    parent_name, parent_phone, student_pin,
+    mission_points, lifetime_points, level, stars,
+    unlocked_gear, equipped_gear, sticker_log, level_log, status
+  ) values (
+    v_slug, v_name,
+    nullif(btrim(coalesce(p_patch->>'grade', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_name', '')), ''),
+    nullif(btrim(coalesce(p_patch->>'class_time', '')), ''),
+    coalesce(nullif(btrim(coalesce(p_patch->>'rank', '')), ''), '무급'),
+    nullif(btrim(coalesce(p_patch->>'parent_name', '')), ''),
+    nullif(regexp_replace(coalesce(p_patch->>'parent_phone', ''), '\D', '', 'g'), ''),
+    v_pin,
+    0, 0, 1, 0,
+    array['top']::text[],
+    '{"top":true,"hakama":false,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
+    '[]'::jsonb, '[]'::jsonb,
+    coalesce(nullif(btrim(coalesce(p_patch->>'status', '')), ''), 'active')
+  )
+  returning * into rec;
+
+  return to_jsonb(rec);
+end;
+$$;
+grant execute on function public.instructor_add_student(text, jsonb) to anon, authenticated;
+
 -- ---------------------------------------------------------------------
 -- 4. Storage 버킷 'album' 및 정책
 -- ---------------------------------------------------------------------
@@ -613,12 +919,12 @@ alter table public.album_items replica identity full;
 -- 관원 (김도경·김도은) — 이미 있으면 건너뜀
 insert into public.students (
   slug, name, grade, class_name, class_time, rank,
-  parent_name, parent_phone,
+  parent_name, parent_phone, student_pin,
   mission_points, lifetime_points, level, stars,
   unlocked_gear, equipped_gear, sticker_log, level_log, status
 ) values (
   'dokyung', '김도경', '초4', '유초등부', '16:00 – 17:00', '초단',
-  '김병희', '01077112851',
+  '김병희', '01077112851', '1111',
   32, 72, 2, 1,
   array['top','hakama','shinai','gasang','gap','tenugui','koteL']::text[],
   '{"top":true,"hakama":true,"shinai":true,"gasang":true,"gap":true,"tenugui":true,"koteL":true,"koteR":false,"men":false}'::jsonb,
@@ -660,12 +966,12 @@ on conflict (slug) do nothing;
 
 insert into public.students (
   slug, name, grade, class_name, class_time, rank,
-  parent_name, parent_phone,
+  parent_name, parent_phone, student_pin,
   mission_points, lifetime_points, level, stars,
   unlocked_gear, equipped_gear, sticker_log, level_log, status
 ) values (
   'doeun', '김도은', '초3', '유초등부', '16:00 – 17:00', '2급',
-  '김병희', '01077112851',
+  '김병희', '01077112851', '2222',
   9, 9, 1, 0,
   array['top','hakama']::text[],
   '{"top":true,"hakama":true,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
