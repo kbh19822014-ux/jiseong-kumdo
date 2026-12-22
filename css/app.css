@@ -1258,3 +1258,28 @@ ul{margin:0;padding:0;list-style:none}
 .login-user-text strong{font-size:14px;font-weight:800;color:var(--navy)}
 .login-user-text small{font-size:11px;font-weight:600;color:var(--muted);line-height:1.4;word-break:break-all}
 .login-modal-body .btn-block{margin-top:7px}
+
+/* =========================================================
+   ⚡ 전투력 · 칭호(등급) · 다음 등급 게이지 (2026-12-23)
+   ========================================================= */
+.combat-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;background:linear-gradient(100deg,#0F2342,#1E3A6C);border-radius:13px;padding:9px 11px;box-shadow:0 6px 14px rgba(15,35,66,.2);position:relative;overflow:hidden}
+.combat-strip::after{content:"⚡";position:absolute;right:-6px;bottom:-20px;font-size:58px;opacity:.08;pointer-events:none}
+.combat-bolt{width:30px;height:30px;border-radius:50%;background:linear-gradient(150deg,#F1D58B,#C0953F);color:#2E2105;display:grid;place-items:center;font-size:16px;flex:none;box-shadow:0 3px 8px rgba(0,0,0,.25);position:relative;z-index:1}
+.combat-main{display:flex;flex-direction:column;line-height:1.05;position:relative;z-index:1}
+.combat-main small{font-size:9.5px;font-weight:800;color:#CBD7EA;letter-spacing:.03em}
+.combat-main strong{font-family:var(--sans);font-size:18px;font-weight:900;color:#fff;letter-spacing:-.01em}
+.combat-title{font-size:10.5px;font-weight:800;color:#2E2105;background:linear-gradient(100deg,#F1D58B,#D4AE5E);border-radius:999px;padding:3px 9px;white-space:nowrap;position:relative;z-index:1}
+.combat-next{flex:1 1 100%;font-size:10.5px;font-weight:700;color:#DCE6F5;line-height:1.35;position:relative;z-index:1}
+.combat-next b{color:#F1D58B;font-weight:900}
+.combat-card{margin-top:11px;background:linear-gradient(105deg,#0F2342 0%,#1E3A6C 68%,#2B4F8A 100%);border-radius:15px;padding:11px 12px;color:#fff;position:relative;overflow:hidden;box-shadow:0 8px 18px rgba(15,35,66,.25)}
+.combat-card::before{content:"⚡";position:absolute;right:2px;top:-18px;font-size:80px;opacity:.08;pointer-events:none}
+.combat-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.combat-power{display:flex;align-items:baseline;gap:5px}
+.combat-power .cp-bolt{font-size:17px}
+.combat-power small{font-size:10.5px;font-weight:800;color:#CBD7EA}
+.combat-power strong{font-family:var(--sans);font-size:24px;font-weight:900;letter-spacing:-.02em;color:#fff}
+.combat-card-title{font-size:11.5px;font-weight:800;color:#2E2105;background:linear-gradient(100deg,#F1D58B,#D4AE5E);border-radius:999px;padding:4px 10px;white-space:nowrap}
+.combat-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.16);margin-top:9px;overflow:hidden;position:relative;z-index:1}
+.combat-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#C0953F,#F1D58B);transition:width .4s}
+.combat-card-foot{margin-top:6px;font-size:11px;font-weight:700;color:#DCE6F5;position:relative;z-index:1}
+.combat-card-foot b{color:#F1D58B;font-weight:900}

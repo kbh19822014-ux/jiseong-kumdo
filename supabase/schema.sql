@@ -4214,3 +4214,223 @@ begin
 end;
 $$;
 grant execute on function public.delete_push_subscription(uuid, text, text, text) to anon, authenticated;
+-- =====================================================================
+-- 진성검도관 · 등원 시 출석 스티커 +1 자동 적립 (2026-12-23)
+--   - instructor_checkin(키오스크) · instructor_attendance_set(사범님 모드)의
+--     등원('in') 처리에서 1일 1회 '출석 등원' 스티커 +1 (mission_points · lifetime_points · stars)
+--   - mission_points 5·10·…·40 도달 시 장비 자동 해금 + 자동 장착
+-- =====================================================================
+
+create or replace function public._award_checkin_sticker(p_student_id uuid, p_date date default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := coalesce(p_date, (now() at time zone 'Asia/Seoul')::date);
+  rec public.students;
+  v_already boolean := false;
+  v_mp integer;
+  v_unlocked text[];
+  v_equipped jsonb;
+  v_newly text[] := '{}'::text[];
+  g record;
+begin
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    return jsonb_build_object('awarded', false, 'reason', 'not_found');
+  end if;
+
+  -- 같은 날 이미 '출석 등원' 스티커를 받았으면 중복 적립하지 않는다
+  select exists (
+    select 1
+      from jsonb_array_elements(coalesce(rec.sticker_log, '[]'::jsonb)) e
+     where e->>'reason' = '출석 등원'
+       and e->>'date' = to_char(d, 'YYYY-MM-DD')
+  ) into v_already;
+  if v_already then
+    return jsonb_build_object('awarded', false, 'reason', 'already',
+      'mission_points', coalesce(rec.mission_points, 0),
+      'lifetime_points', coalesce(rec.lifetime_points, 0));
+  end if;
+
+  v_mp := coalesce(rec.mission_points, 0) + 1;
+  v_unlocked := coalesce(rec.unlocked_gear, array['top']::text[]);
+  v_equipped := coalesce(rec.equipped_gear, '{}'::jsonb);
+  if not ('top' = any(v_unlocked)) then
+    v_unlocked := array_prepend('top', v_unlocked);
+  end if;
+
+  -- 5개마다 장비 자동 해금 · 새로 열린 장비는 자동 장착
+  for g in
+    select * from (values
+      ('hakama', 5), ('shinai', 10), ('gasang', 15), ('gap', 20),
+      ('tenugui', 25), ('koteL', 30), ('koteR', 35), ('men', 40)
+    ) as t(id, req)
+  loop
+    if v_mp >= g.req and not (g.id = any(v_unlocked)) then
+      v_unlocked := array_append(v_unlocked, g.id);
+      v_equipped := v_equipped || jsonb_build_object(g.id, true);
+      v_newly := array_append(v_newly, g.id);
+    end if;
+  end loop;
+  v_equipped := v_equipped || '{"top":true}'::jsonb;
+
+  update public.students s set
+    mission_points = v_mp,
+    lifetime_points = coalesce(s.lifetime_points, 0) + 1,
+    stars = coalesce(s.stars, 0) + 1,
+    unlocked_gear = v_unlocked,
+    equipped_gear = v_equipped,
+    sticker_log = jsonb_build_array(jsonb_build_object(
+      'date', to_char(d, 'YYYY-MM-DD'), 'reason', '출석 등원', 'delta', 1
+    )) || coalesce(s.sticker_log, '[]'::jsonb),
+    updated_at = now()
+  where s.id = p_student_id;
+
+  return jsonb_build_object(
+    'awarded', true,
+    'reason', '출석 등원',
+    'delta', 1,
+    'mission_points', v_mp,
+    'lifetime_points', coalesce(rec.lifetime_points, 0) + 1,
+    'stars', coalesce(rec.stars, 0) + 1,
+    'newly_unlocked', to_jsonb(v_newly)
+  );
+end;
+$$;
+grant execute on function public._award_checkin_sticker(uuid, date) to anon, authenticated;
+
+-- 1) 사범님 모드: 등원 처리 시 출석 스티커 +1
+create or replace function public.instructor_attendance_set(p_pin text, p_student_id uuid, p_action text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := (now() at time zone 'Asia/Seoul')::date;
+  rec public.students;
+  v_award jsonb := null;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  select * into rec from public.students where id = p_student_id;
+  if not found then
+    raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+  end if;
+
+  if p_action = 'in' then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, updated_at)
+    values (p_student_id, d, 'present', now(), null, now())
+    on conflict (student_id, date) do update
+      set status = 'present', check_in_at = now(), check_out_at = null, updated_at = now();
+    v_award := public._award_checkin_sticker(p_student_id, d);
+  elsif p_action = 'out' then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, updated_at)
+    values (p_student_id, d, 'present', null, now(), now())
+    on conflict (student_id, date) do update
+      set status = 'present', check_out_at = now(), updated_at = now();
+  elsif p_action = 'undo_in' then
+    update public.attendance_logs set check_in_at = null, check_out_at = null, updated_at = now()
+      where student_id = p_student_id and date = d;
+    delete from public.attendance_logs
+      where student_id = p_student_id and date = d and status = 'present' and check_in_at is null and check_out_at is null;
+  elsif p_action = 'undo_out' then
+    update public.attendance_logs set check_out_at = null, updated_at = now()
+      where student_id = p_student_id and date = d;
+  elsif p_action = 'reset' then
+    delete from public.attendance_logs where student_id = p_student_id and date = d;
+  elsif p_action = 'absent' then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, updated_at)
+    values (p_student_id, d, 'absent', null, null, now())
+    on conflict (student_id, date) do update
+      set status = 'absent', check_in_at = null, check_out_at = null, updated_at = now();
+  else
+    raise exception '알 수 없는 동작입니다: %', p_action;
+  end if;
+
+  select * into rec from public.students where id = p_student_id;
+  return to_jsonb(rec) || jsonb_build_object('attendance_award', v_award);
+end;
+$$;
+grant execute on function public.instructor_attendance_set(text, uuid, text) to anon, authenticated;
+
+-- 2) 키오스크 셀프 출결: 등원('in') 처리 시 출석 스티커 +1
+create or replace function public.instructor_checkin(p_pin text, p_student_id uuid default null, p_student_pin text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d date := (now() at time zone 'Asia/Seoul')::date;
+  rec public.students;
+  a public.attendance_logs;
+  v_action text;
+  v_matches integer;
+  v_pin text := btrim(coalesce(p_student_pin, ''));
+  v_award jsonb := null;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  if p_student_id is null then
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '4자리 출결번호를 입력해 주세요.' using errcode = '22023';
+    end if;
+    select count(*) into v_matches
+      from public.students s
+     where s.status <> 'left' and s.student_pin = v_pin;
+    if v_matches = 0 then
+      raise exception '등록되지 않은 출결번호입니다.' using errcode = 'P0002';
+    end if;
+    if v_matches > 1 then
+      raise exception '같은 번호를 쓰는 관원이 여러 명입니다. 이름으로 선택해 주세요.' using errcode = 'P0003';
+    end if;
+    select * into rec from public.students s
+     where s.status <> 'left' and s.student_pin = v_pin
+     order by s.created_at limit 1;
+  else
+    select * into rec from public.students s
+     where s.id = p_student_id and s.status <> 'left';
+    if not found then
+      raise exception '관원을 찾을 수 없습니다.' using errcode = 'P0002';
+    end if;
+  end if;
+
+  select * into a from public.attendance_logs
+   where student_id = rec.id and date = d;
+
+  if a.id is null or a.check_in_at is null then
+    insert into public.attendance_logs (student_id, date, status, check_in_at, check_out_at, recorded_by, updated_at)
+    values (rec.id, d, 'present', now(), null, 'kiosk', now())
+    on conflict (student_id, date) do update
+      set status = 'present', check_in_at = now(), check_out_at = null,
+          recorded_by = 'kiosk', updated_at = now();
+    v_action := 'in';
+    v_award := public._award_checkin_sticker(rec.id, d);
+  elsif a.check_out_at is null then
+    update public.attendance_logs
+       set check_out_at = now(), updated_at = now()
+     where student_id = rec.id and date = d;
+    v_action := 'out';
+  else
+    v_action := 'done';
+  end if;
+
+  select * into rec from public.students where id = rec.id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'action', v_action,
+    'time', to_char(now() at time zone 'Asia/Seoul', 'HH24:MI'),
+    'sticker', v_award,
+    'student', to_jsonb(rec) - 'student_pin' - 'parent_user_id' - 'parent_name'
+  );
+end;
+$$;
+grant execute on function public.instructor_checkin(text, uuid, text) to anon, authenticated;

@@ -421,6 +421,53 @@
     return { level: lv, name: levelName(lv), stars: state.stars[kidId] || 0 };
   }
   function nextLevelName(kidId) { var n = (state.level[kidId] || 1) + 1; return 'Lv.' + n + ' ' + levelName(n); }
+  /* ----- ⚡ 전투력 · 칭호(등급) ----- */
+  var COMBAT_TITLES = [
+    { min: 0, name: '🌱 수련 새싹' },
+    { min: 500, name: '🔥 기합 충만' },
+    { min: 1500, name: '⚔️ 날카로운 죽도' },
+    { min: 3000, name: '🛡️ 호구 수호자' },
+    { min: 5000, name: '🐉 진성관 검호' },
+    { min: 8000, name: '👑 전설의 검객' }
+  ];
+  function rankBonusOf(rank) {
+    var map = { '무급': 0, '10급': 0, '9급': 50, '8급': 80, '7급': 110, '6급': 140, '5급': 170, '4급': 200, '3급': 230, '2급': 270, '1급': 300,
+      '초단': 350, '2단': 400, '3단': 450, '4단': 500, '5단': 550, '6단': 600, '7단': 650, '8단': 700 };
+    return map[rank] || 0;
+  }
+  function fmtNum(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function combatPowerCalc(lifetime, unlockedN, level, rank) {
+    return 100 + (Number(lifetime) || 0) * 50 + (Number(unlockedN) || 0) * 120 + (Math.max(1, Number(level) || 1) - 1) * 1000 + rankBonusOf(rank);
+  }
+  function combatPower(kidId) {
+    var g = state.gear[kidId] || { unlocked: ['top'] };
+    return combatPowerCalc(state.lifetime[kidId] || 0, (g.unlocked || []).length, state.level[kidId] || 1, state.ranks[kidId] || '무급');
+  }
+  function combatTitleInfo(power) {
+    var cur = COMBAT_TITLES[0], next = null;
+    for (var i = 0; i < COMBAT_TITLES.length; i++) if (power >= COMBAT_TITLES[i].min) cur = COMBAT_TITLES[i];
+    for (var j = 0; j < COMBAT_TITLES.length; j++) if (COMBAT_TITLES[j].min > power) { next = COMBAT_TITLES[j]; break; }
+    var pct = next ? Math.max(0, Math.min(100, Math.round((power - cur.min) / (next.min - cur.min) * 100))) : 100;
+    return { cur: cur, next: next, left: next ? next.min - power : 0, pct: pct };
+  }
+  function combatStripHTML(kidId) {
+    var p = combatPower(kidId), t = combatTitleInfo(p);
+    return '<span class="combat-bolt">⚡</span>' +
+      '<span class="combat-main"><small>전투력</small><strong>' + fmtNum(p) + '</strong></span>' +
+      '<span class="combat-title">' + esc(t.cur.name) + '</span>' +
+      '<span class="combat-next">' + (t.next ? ('다음 등급 ' + esc(t.next.name) + '까지 <b>' + fmtNum(t.left) + '점</b>!') : '👑 최고 등급 달성!') + '</span>';
+  }
+  function combatCardHTML(kidId) {
+    var p = combatPower(kidId), t = combatTitleInfo(p);
+    return '<div class="combat-card">' +
+      '<div class="combat-card-top">' +
+        '<div class="combat-power"><span class="cp-bolt">⚡</span><small>전투력</small><strong>' + fmtNum(p) + '</strong></div>' +
+        '<span class="combat-card-title">' + esc(t.cur.name) + '</span>' +
+      '</div>' +
+      '<div class="combat-progress"><i style="width:' + t.pct + '%"></i></div>' +
+      '<div class="combat-card-foot">' + (t.next ? ('다음 등급 ' + esc(t.next.name) + '까지 <b>' + fmtNum(t.left) + '점</b> 남았어요!') : '👑 최고 등급 달성! 진성관 최강 검객!') + '</div>' +
+    '</div>';
+  }
   function syncUnlocks(kidId) {
     var g = state.gear[kidId];
     var s = state.stickers[kidId] || 0;
@@ -730,6 +777,7 @@
         '<span class="kid-avatar-lg">' + kid.initial + '</span>' +
         '<span><strong>' + badgeHTML(state.activeKid) + '<span>' + kid.name + '</span></strong><small>' + kid.clsName + ' · ' + kid.grade + ' · ' + kid.classTime + '</small></span>' +
       '</div>' +
+      '<div class="combat-strip">' + combatStripHTML(state.activeKid) + '</div>' +
       '<div class="status-hero ' + att.status + '">' +
         '<span class="status-icon">' + sIcon + '</span>' +
         '<div><div class="s-title">' + sTitle + '</div><div class="s-sub">' + sSub + '</div></div>' +
@@ -926,6 +974,7 @@
         '<span class="kid-avatar-lg">' + kid.initial + '</span>' +
         '<span><strong>' + badgeHTML(id) + '<span>' + esc(kid.name) + ' 관원님</span></strong><small>' + esc(kidSubline(id)) + (kid.classTime ? ' · ' + esc(kid.classTime) : '') + '</small></span>' +
       '</div>' +
+      '<div class="combat-strip">' + combatStripHTML(id) + '</div>' +
       '<div class="status-hero ' + att.status + '">' +
         '<span class="status-icon">' + sIcon + '</span>' +
         '<div><div class="s-title">' + sTitle + '</div><div class="s-sub">' + sSub + '</div></div>' +
@@ -2626,6 +2675,7 @@
           '</div>' +
           '<div class="sticker-pill"><span>★</span><strong>' + stk + '</strong><small>칭찬 스티커</small></div>' +
         '</div>' +
+        combatCardHTML(kidId) +
         '<div class="hero-stage">' +
           avatarSVG(kidId) +
           '<div class="stage-medals"><span class="star-slots">' + starSlots + '</span><span class="stage-total">누적 ' + life + '개</span></div>' +
@@ -2898,7 +2948,7 @@
           '<label class="rank-select"><span>급수·단수</span>' +
             '<select data-rank="' + id + '" aria-label="' + esc(s.name) + ' 급수·단수 변경">' + rankOpts + '</select>' +
           '</label>' +
-          '<div class="roster-sticker"><span>칭찬 스티커</span><strong>★ ' + s.mission_points + '</strong><small>Lv.' + s.level + ' ' + esc(levelName(s.level)) + '</small></div>' +
+          '<div class="roster-sticker"><span>칭찬 스티커</span><strong>★ ' + s.mission_points + '</strong><small>Lv.' + s.level + ' ' + esc(levelName(s.level)) + ' · ⚡ ' + fmtNum(combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank)) + '</small></div>' +
         '</div>' +
         '<div class="roster-times">' +
           '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
@@ -4200,8 +4250,13 @@
       var screenWord = ro && isAdultFields(ro.clsName, ro.grade) ? '관원 화면' : '학부모 화면';
       var actTxt = act === 'in' ? ' 등원 처리' : act === 'out' ? ' 하원 처리' : act === 'undo-in' ? ' 등원 취소' : act === 'undo-out' ? ' 하원 취소' : ' 오늘 상태 초기화';
       rpcCall('instructor_attendance_set', { p_pin: ADMIN.pin, p_student_id: kidId, p_action: actMap[act] || act })
-        .then(function () {
-          showToast(nm + actTxt + ' · ' + screenWord + '에 반영됩니다');
+        .then(function (res) {
+          var extra = '';
+          var aw = res && res.attendance_award;
+          if (act === 'in' && aw && aw.awarded) {
+            extra = ' · ⭐ 출석 스티커 +1' + ((aw.newly_unlocked && aw.newly_unlocked.length) ? ' · 🎉 장비 ' + aw.newly_unlocked.length + '개 해금!' : '');
+          }
+          showToast(nm + actTxt + extra + ' · ' + screenWord + '에 반영됩니다');
           if (act === 'in' || act === 'out') sendAttendancePush(kidId, act, nm);
           return adminRefreshRoster();
         })

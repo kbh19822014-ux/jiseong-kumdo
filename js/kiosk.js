@@ -384,7 +384,11 @@
       updateDots();
       if (res.action === 'in' || res.action === 'out') {
         var word = res.action === 'in' ? '등원' : '하원';
-        showDone(who2 + ', ' + word + ' 완료!', '부모님께 알림 전송' + (res.time ? ' · ' + res.time : ''), 3000);
+        var subTxt = '부모님께 알림 전송' + (res.time ? ' · ' + res.time : '');
+        if (res.action === 'in' && res.sticker && res.sticker.awarded) {
+          subTxt += ' · ⭐ 출석 스티커 +1' + ((res.sticker.newly_unlocked && res.sticker.newly_unlocked.length) ? ' · 🎉 장비 해금!' : '');
+        }
+        showDone(who2 + ', ' + word + ' 완료!', subTxt, 3000);
         sendPush(s.id, res.action);
       } else {
         showDone(who2 + ', 오늘 하원까지 마쳤어요', '오늘 출결이 이미 완료되어 있습니다', 2600);
