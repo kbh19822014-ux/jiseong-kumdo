@@ -4161,6 +4161,7 @@
       if (notices.length) LIVE.notices = true;
       EVENTS = events;
       syncHomeBanner();
+      syncHomeNextSched();
       renderAdultExamCard();
       if (ui.tab === 'schedule') renderSchedule();
       if (ui.tab === 'notice') renderNotices();
@@ -4184,6 +4185,16 @@
     if (banner) banner.hidden = false;
     var el = document.querySelector('#homeNoticeBanner .nb-text strong');
     if (el) el.textContent = n.title;
+  }
+  function syncHomeNextSched() {
+    var el = document.querySelector('#homeNextSchedText');
+    if (!el) return;
+    var todayIso = isoDate(todayDate());
+    var next = EVENTS.filter(function (ev) { return ev && ev.date >= todayIso; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
+    if (!next) { el.textContent = '일정안내 보기'; return; }
+    var d = parseISO(next.date);
+    el.textContent = (d.getMonth() + 1) + '.' + pad(d.getDate()) + ' ' + next.title;
   }
   function openTopNotice() {
     var n = NOTICES[0];
