@@ -1238,3 +1238,23 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course-map.is-nomap{display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--muted);padding:12px}
 .sh-course-map .leaflet-control-attribution{font-size:9px}
 .sh-course-map-note{font-size:10.5px;font-weight:700;color:var(--muted);margin-top:5px;line-height:1.4}
+
+/* =========================================================
+   상단 로그인 버튼 · 로그인/계정 모달 (2026-12-23)
+   ========================================================= */
+.app-top-right{display:flex;align-items:center;gap:8px}
+.header-auth-btn{font-family:var(--sans);font-size:11.5px;font-weight:800;letter-spacing:.03em;color:var(--gold-soft);background:rgba(255,255,255,.08);border:1px solid rgba(235,218,181,.55);border-radius:999px;padding:7px 13px;cursor:pointer;white-space:nowrap;transition:background .18s,border-color .18s,color .18s}
+.header-auth-btn:hover{background:rgba(255,255,255,.18)}
+.header-auth-btn.is-user{background:rgba(201,165,92,.28);color:#fff;border-color:rgba(235,218,181,.85)}
+.login-modal-body{padding-bottom:20px}
+.login-modal-sub{font-size:12px;font-weight:600;color:var(--muted);line-height:1.5;margin:8px 0 12px}
+.login-kakao-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.login-kakao-btn .auth-kakao{width:22px;height:22px;font-size:12px}
+.login-or{display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--muted);font-size:11px;font-weight:700}
+.login-or::before,.login-or::after{content:"";flex:1;height:1px;background:var(--line)}
+.login-modal-note{font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.45;margin:10px 0 0}
+.login-user-row{display:flex;align-items:center;gap:11px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:13px;padding:11px 12px;margin:10px 0 12px}
+.login-user-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.login-user-text strong{font-size:14px;font-weight:800;color:var(--navy)}
+.login-user-text small{font-size:11px;font-weight:600;color:var(--muted);line-height:1.4;word-break:break-all}
+.login-modal-body .btn-block{margin-top:7px}

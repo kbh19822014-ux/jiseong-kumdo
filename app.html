@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261223e">
+<link rel="stylesheet" href="css/app.css?v=20261223f">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -29,13 +29,15 @@
         <span class="app-brand-mark"><img src="assets/jinseong-mark-white.png" alt=""></span>
         <span class="app-brand-text">
           <strong>진성검도관</strong>
-          <em>학부모·관원 웹앱</em>
         </span>
       </a>
-      <button class="icon-btn" id="bellBtn" type="button" aria-label="알림">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5h11l-1.3-2V10a4.2 4.2 0 1 0-8.4 0v4.5Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>
-        <i class="bell-dot"></i>
-      </button>
+      <div class="app-top-right">
+        <button type="button" class="header-auth-btn" id="headerAuthBtn" aria-haspopup="dialog" aria-controls="loginModal">로그인</button>
+        <button class="icon-btn" id="bellBtn" type="button" aria-label="알림">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5h11l-1.3-2V10a4.2 4.2 0 1 0-8.4 0v4.5Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>
+          <i class="bell-dot"></i>
+        </button>
+      </div>
     </div>
 
     <div class="kid-switch" id="kidSwitch" role="tablist" aria-label="관원 선택"></div>
@@ -701,12 +703,41 @@
     </div>
   </div>
 
+  <!-- ================= LOGIN MODAL (상단 로그인 버튼) ================= -->
+  <div class="modal" id="loginModal" hidden>
+    <div class="modal-backdrop" data-login-close="1"></div>
+    <div class="modal-sheet login-sheet" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+      <button class="modal-close" type="button" id="loginModalClose" aria-label="닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="modal-body login-modal-body">
+        <p class="view-eyebrow">LOGIN</p>
+        <h3 id="loginModalTitle">학부모 · 관원 로그인</h3>
+        <div id="loginModalGuest">
+          <p class="login-modal-sub">카카오로 로그인하면 관원의 출석·일정·앨범을 실시간으로 볼 수 있어요.</p>
+          <button type="button" class="btn-kakao login-kakao-btn" id="modalKakaoBtn"><span class="auth-kakao">K</span>카카오로 로그인</button>
+          <div class="login-or"><span>또는</span></div>
+          <button type="button" class="btn btn-outline-navy btn-block" id="modalPinGoBtn"># 이름 + 4자리 번호로 간편 로그인</button>
+          <p class="login-modal-note">카톡 계정이 없는 관원도 이름과 사범님이 정해 준 4자리 번호로 로그인할 수 있어요.</p>
+        </div>
+        <div id="loginModalUser" hidden>
+          <div class="login-user-row">
+            <span class="kid-avatar" id="loginModalAvatar">관</span>
+            <div class="login-user-text"><strong id="loginModalName">로그인됨</strong><small id="loginModalSub"></small></div>
+          </div>
+          <button type="button" class="btn btn-outline-navy btn-block" id="loginModalSwitchBtn">다른 계정으로 로그인</button>
+          <button type="button" class="btn btn-ghost btn-block" id="loginModalLogoutBtn">로그아웃</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261223f"></script>
+<script src="js/app.js?v=20261223g"></script>
 </body>
 </html>

@@ -4692,6 +4692,51 @@
     if (PIN_SESSION) pinLogout(false);
     if (authSession && sb) sb.auth.signOut();
   }
+  /* ----- 상단 로그인 버튼 · 로그인/계정 모달 ----- */
+  function openLoginModal() {
+    var m = $('#loginModal');
+    if (!m) return;
+    m.hidden = false;
+    var logged = !!(authSession || PIN_SESSION);
+    var g = $('#loginModalGuest'), u = $('#loginModalUser');
+    if (g) g.hidden = logged;
+    if (u) u.hidden = !logged;
+    if (logged) {
+      var nm = $('#authUserName'), sb2 = $('#authUserSub'), av = $('#authUserAvatar');
+      if ($('#loginModalName') && nm) $('#loginModalName').textContent = nm.textContent;
+      if ($('#loginModalSub') && sb2) $('#loginModalSub').textContent = sb2.textContent;
+      if ($('#loginModalAvatar') && av) $('#loginModalAvatar').textContent = av.textContent;
+    }
+  }
+  function closeLoginModal() { var m = $('#loginModal'); if (m) m.hidden = true; }
+  function goPinLoginFromModal() {
+    closeLoginModal();
+    if (ui.tab !== 'home') switchTab('home');
+    var card = $('#authCard');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    var form = $('#pinForm'), tg = $('#pinToggleBtn');
+    if (form && form.hidden && tg) tg.click();
+    var inp = $('#pinName');
+    if (inp) { try { inp.focus(); } catch (e) { /* noop */ } }
+  }
+  function bindLoginModal() {
+    var hb = $('#headerAuthBtn');
+    if (hb) hb.addEventListener('click', openLoginModal);
+    var m = $('#loginModal');
+    if (!m) return;
+    var close = $('#loginModalClose');
+    if (close) close.addEventListener('click', closeLoginModal);
+    $all('[data-login-close]', m).forEach(function (el) { el.addEventListener('click', closeLoginModal); });
+    var kakao = $('#modalKakaoBtn');
+    if (kakao) kakao.addEventListener('click', function () { closeLoginModal(); kakaoLogin(); });
+    var pinGo = $('#modalPinGoBtn');
+    if (pinGo) pinGo.addEventListener('click', goPinLoginFromModal);
+    var sw = $('#loginModalSwitchBtn');
+    if (sw) sw.addEventListener('click', function () { logout(); closeLoginModal(); openLoginModal(); });
+    var lo = $('#loginModalLogoutBtn');
+    if (lo) lo.addEventListener('click', function () { closeLoginModal(); logout(); showToast('로그아웃했습니다'); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !m.hidden) closeLoginModal(); });
+  }
   function loadMyChildren() {
     return sb.from('students').select('*').neq('status', 'left').order('created_at').then(function (res) {
       if (res.error) { setAuthUI(); return; }
@@ -4738,6 +4783,22 @@
       }
     }
     if (!logged) PUSH.syncedFor = '';
+    var hb = $('#headerAuthBtn');
+    if (hb) {
+      hb.textContent = logged ? '계정' : '로그인';
+      hb.classList.toggle('is-user', logged);
+      hb.setAttribute('aria-label', logged ? '내 계정 · 로그아웃' : '로그인');
+    }
+    var lmg = $('#loginModalGuest'), lmu = $('#loginModalUser');
+    if (lmg && lmu) {
+      lmg.hidden = logged;
+      lmu.hidden = !logged;
+      if (logged) {
+        if ($('#loginModalName')) $('#loginModalName').textContent = $('#authUserName').textContent;
+        if ($('#loginModalSub')) $('#loginModalSub').textContent = $('#authUserSub').textContent;
+        if ($('#loginModalAvatar')) $('#loginModalAvatar').textContent = $('#authUserAvatar').textContent;
+      }
+    }
     pushSyncIfNeeded();
     renderPushCard();
     updateModeNote();
@@ -5270,6 +5331,7 @@
     if (pinFormEl) pinFormEl.addEventListener('submit', handlePinSubmit);
     var addKidForm = $('#addKidForm');
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
+    bindLoginModal();
     var akClassSel = $('#akClass');
     if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
     var akRouteSel = $('#akShuttleRoute');
