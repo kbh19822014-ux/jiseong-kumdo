@@ -2747,8 +2747,8 @@
       var contactBlock = '<div class="roster-contact">' +
         '<div class="rc-links">' + contactLinks + '</div>' +
         '<div class="rc-edit">' +
-          '<label><span>' + parentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-parent="' + id + '" value="' + esc(s.parent_phone || '') + '" placeholder="' + parentLabelTxt + ' 연락처" maxlength="20" aria-label="' + esc(s.name) + ' ' + parentLabelTxt + ' 연락처"></label>' +
-          '<label><span>' + studentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-student="' + id + '" value="' + esc(s.student_phone || '') + '" placeholder="' + studentLabelTxt + ' 연락처" maxlength="20" aria-label="' + esc(s.name) + ' ' + studentLabelTxt + ' 연락처"></label>' +
+          '<label><span>' + parentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-parent="' + id + '" value="' + esc(s.parent_phone || '') + '" placeholder="010-0000-0000" maxlength="20" aria-label="' + esc(s.name) + ' ' + parentLabelTxt + ' 연락처"></label>' +
+          '<label><span>' + studentLabelTxt + '</span><input type="tel" inputmode="tel" data-rc-student="' + id + '" value="' + esc(s.student_phone || '') + '" placeholder="010-0000-0000" maxlength="20" aria-label="' + esc(s.name) + ' ' + studentLabelTxt + ' 연락처"></label>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-rc-save="' + id + '">연락처 저장</button>' +
         '</div>' +
       '</div>';
