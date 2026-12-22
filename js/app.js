@@ -1618,8 +1618,9 @@
 
   function renderSchedule() {
     var months = eventMonths();
-    if (!ui.schedMonth) {
-      var nowKey = isoDate(todayDate()).slice(0, 7);
+    var nowKey = isoDate(todayDate()).slice(0, 7);
+    if (!months.length) months = [nowKey];
+    if (!ui.schedMonth || months.indexOf(ui.schedMonth) < 0) {
       ui.schedMonth = months.indexOf(nowKey) >= 0 ? nowKey : months[0];
     }
     var idx = months.indexOf(ui.schedMonth);
