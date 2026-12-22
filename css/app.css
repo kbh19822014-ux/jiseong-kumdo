@@ -1191,3 +1191,50 @@ ul{margin:0;padding:0;list-style:none}
 .sh-row a.is-student{color:#1F5E50}
 .sag-contact{display:flex;flex-wrap:wrap;gap:4px 10px}
 .sag-contact a.is-student{color:#1F5E50}
+
+/* =========================================================
+   📅 고정 탑승 요일(월~금) · 📍 픽업 장소 지오코딩 · 🗺️ 오늘 차량 코스 지도 (2026-12-23)
+   ========================================================= */
+.day-chips{display:flex;gap:5px;flex-wrap:wrap}
+.day-chip{position:relative;cursor:pointer;flex:none}
+.day-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.day-chip span{display:flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 8px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:12.5px;font-weight:800;color:var(--navy-700);transition:background .15s,border-color .15s,color .15s}
+.day-chip input:checked + span{background:var(--navy);border-color:var(--navy);color:#fff;box-shadow:0 4px 10px rgba(15,35,66,.18)}
+.day-chip input:focus-visible + span{outline:2px solid var(--navy-500);outline-offset:2px}
+.sh-days-wrap{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 2px}
+.sh-days-label{font-size:11px;font-weight:800;color:var(--muted);white-space:nowrap}
+.sh-days-label em{font-style:normal;font-weight:600;opacity:.8;margin-left:2px}
+.shuttle-fields .sh-days-wrap{margin:0 0 10px}
+.shuttle-fields #akShuttleRouteCustomWrap[hidden]{display:none}
+.sh-pickup-wrap{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;width:100%}
+.sh-pickup-wrap > .field, .sh-stop-wrap{flex:1 1 180px;min-width:140px;display:flex;flex-direction:column;gap:4px}
+.sh-stop-wrap > span{font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.01em}
+.sh-stop-wrap input{width:100%;border:1.5px solid var(--line);border-radius:10px;background:#fff;padding:8px 10px;font-size:12.5px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans);box-sizing:border-box}
+.sh-stop-wrap input::placeholder{color:var(--muted);font-weight:500}
+.sh-geo-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
+.sh-geo-btn{flex:none;white-space:nowrap}
+.sh-geo-msg{font-size:10.5px;font-weight:800;color:var(--muted);line-height:1.4}
+.sh-geo-msg.is-ok{color:#166A45}
+.sh-geo-msg.is-error{color:#A23A28}
+.sh-geo-msg[hidden]{display:none}
+.roster-shuttle .sh-pickup-wrap{flex:1 1 100%}
+.roster-shuttle .sh-stop-wrap input{font-size:11.5px;padding:6px 8px}
+.roster-shuttle .sh-route-custom{flex:1 1 110px}
+.roster-shuttle .sh-route-custom[hidden]{display:none}
+.roster-shuttle .sh-days-wrap{flex:1 1 100%;margin:2px 0 0}
+.roster-shuttle .day-chip span{min-width:30px;height:30px;font-size:11.5px;padding:0 6px;border-radius:9px}
+.sh-days-chip{font-size:10.5px;font-weight:800;color:var(--navy-700);background:#EEF2F8;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.sh-geo-chip{font-size:10.5px;font-weight:800;color:#166A45;background:var(--green-soft,#E6F5EE);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.sh-off-days{background:#FBFBFD;border-style:dashed}
+.sh-row.is-off{opacity:.86}
+.sh-dayoff{margin-top:5px;padding:7px 10px;border-radius:11px;background:#FFF7E3;border:1px solid #F0DDA8;font-size:11.5px;font-weight:800;color:#7C5E22;line-height:1.45}
+.sh-dayoff[hidden]{display:none}
+.sh-pin--pickup{background:#fff;border-color:#1E3A8A;color:#1E3A8A;font-size:16px}
+.sh-pin--stop{background:var(--navy);color:#fff;font-size:13px;font-family:var(--sans);width:30px;height:30px}
+.sh-pin--stop.is-approx{background:#94A3B8;color:#fff}
+.sh-pickup-tip{font-family:var(--sans) !important;font-size:10.5px !important;font-weight:800 !important;color:var(--navy) !important;background:#fff !important;border:1px solid #C9D6E8 !important;border-radius:8px !important;box-shadow:0 4px 10px rgba(15,35,66,.15) !important;padding:3px 7px !important;white-space:nowrap}
+.sh-course-map-wrap{margin-top:9px}
+.sh-course-map{height:210px;border-radius:14px;overflow:hidden;background:#E8EEF7;border:1px solid var(--line);position:relative;z-index:0}
+.sh-course-map.is-nomap{display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--muted);padding:12px}
+.sh-course-map .leaflet-control-attribution{font-size:9px}
+.sh-course-map-note{font-size:10.5px;font-weight:700;color:var(--muted);margin-top:5px;line-height:1.4}

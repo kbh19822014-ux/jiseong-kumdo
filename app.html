@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261223d">
+<link rel="stylesheet" href="css/app.css?v=20261223e">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -413,18 +413,39 @@
                   <option value="용봉동">용봉동</option>
                   <option value="일곡동">일곡동</option>
                   <option value="기타">기타</option>
+                  <option value="__custom__">✏️ 직접 입력</option>
                 </select>
               </label>
-              <label class="field">
-                <span>탑승 장소 메모 <em>선택</em></span>
-                <input type="text" id="akShuttleStop" placeholder="예) 매곡동 주공 정문" autocomplete="off" maxlength="60">
+              <label class="field" id="akShuttleRouteCustomWrap" hidden>
+                <span>권역 직접 입력</span>
+                <input type="text" id="akShuttleRouteCustom" placeholder="예) 삼각동 · 첨단지구" autocomplete="off" maxlength="40">
               </label>
             </div>
             <div class="field-row">
               <label class="field">
-                <span>고정 탑승 시간 <em>선택 — 매일 같은 시간</em></span>
+                <span>🕐 고정 탑승 시간 <em>선택 — 매일 같은 시간</em></span>
                 <input type="time" id="akShuttleTime" aria-label="고정 차량 탑승 시간">
               </label>
+            </div>
+            <div class="sh-days-wrap">
+              <span class="sh-days-label">📅 탑승 요일 <em>고정</em></span>
+              <div class="day-chips" id="akShuttleDays" role="group" aria-label="고정 차량 탑승 요일">
+                <label class="day-chip"><input type="checkbox" value="월" checked><span>월</span></label>
+                <label class="day-chip"><input type="checkbox" value="화" checked><span>화</span></label>
+                <label class="day-chip"><input type="checkbox" value="수" checked><span>수</span></label>
+                <label class="day-chip"><input type="checkbox" value="목" checked><span>목</span></label>
+                <label class="day-chip"><input type="checkbox" value="금" checked><span>금</span></label>
+              </div>
+            </div>
+            <div class="sh-pickup-wrap">
+              <label class="field">
+                <span>📍 픽업 장소 <em>선택 — 주소 · 아파트 · 정류장</em></span>
+                <input type="text" id="akShuttleStop" placeholder="예: 일곡위파크 정문 앞" autocomplete="off" maxlength="60">
+              </label>
+              <div class="sh-geo-row">
+                <button type="button" class="btn btn-ghost btn-sm sh-geo-btn" id="akShuttleGeoBtn">📍 지도 위치 찾기</button>
+                <span class="sh-geo-msg" id="akShuttleGeoMsg" hidden></span>
+              </div>
             </div>
           </div>
           <button type="submit" class="btn btn-navy btn-block">관원 등록</button>
@@ -686,6 +707,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261223e"></script>
+<script src="js/app.js?v=20261223f"></script>
 </body>
 </html>

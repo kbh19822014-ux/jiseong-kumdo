@@ -34,14 +34,39 @@
     { value: '19:30 – 21:00', label: '19:30 - 21:00 (4부)' }
   ];
   var SHUTTLE_REQ_STATUS = { pending: '대기 중', approved: '승인됨', rejected: '반려됨' };
-  var SHUTTLE_LABELS = { ride: '차량 탑승', pickup: '직접 등하원', skip: '오늘 안 탐' };
+  var SHUTTLE_LABELS = { ride: '차량 탑승', pickup: '직접 등하원', skip: '오늘 안 탐', off: '오늘 차량 없음' };
+  var SHUTTLE_DAYS = ['월', '화', '수', '목', '금'];
+  function normalizeShuttleDays(d) {
+    if (!Array.isArray(d)) return SHUTTLE_DAYS.slice();
+    return SHUTTLE_DAYS.filter(function (x) { return d.indexOf(x) >= 0; });
+  }
+  function kstWeekday() {
+    var p = kstTodayIso().split('-');
+    return WEEK[new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()];
+  }
+  function shuttleDaysText(days) {
+    var list = normalizeShuttleDays(days);
+    if (list.length === 5) return '월~금';
+    if (!list.length) return '요일 없음';
+    return list.join('·');
+  }
+  function dayChipsHTML(attr, selected) {
+    var sel = normalizeShuttleDays(selected);
+    return SHUTTLE_DAYS.map(function (d) {
+      var checked = sel.indexOf(d) >= 0;
+      return '<label class="day-chip"><input type="checkbox" ' + attr + ' value="' + d + '"' + (checked ? ' checked' : '') + '><span>' + d + '</span></label>';
+    }).join('');
+  }
   var DOJO_LAT = 35.197, DOJO_LNG = 126.890;
   var shuttleStatus = {};   // studentId → 오늘 shuttle_daily 행
   var shuttleRequests = []; // 내 자녀들의 탑승 위치 · 시간 변경 신청 목록
-  var SHUTTLE_GEO = {};     // '권역|장소' → { lat, lng } | null (Nominatim 지오코딩 캐시)
-  var SHUTTLE_LIVE = { data: null, timer: null, map: null, dojoMarker: null, carMarker: null, fitKey: '', ticks: 0, lastFetch: 0 };
+  var SHUTTLE_GEO = {};     // '권역|장소' → { lat, lng } | null (장소 지오코딩 캐시)
+  var SHUTTLE_GEO_ADDR = {}; // '장소|힌트' → { lat, lng, label, address, source } | null
+  var SHUTTLE_LIVE = { data: null, timer: null, map: null, dojoMarker: null, carMarker: null, pickupMarker: null, pickupPoint: null, pickupKey: '', fitKey: '', ticks: 0, lastFetch: 0 };
   var ADMIN_SHUTTLE = { rows: [], live: null, tracking: false, watchId: null, wakeLock: null, lastSentAt: 0, sentLat: null, sentLng: null, lastSentAtText: '',
-    reqs: [], course: [], courseDirty: false, startTime: '15:30', geocoding: false }; 
+    reqs: [], course: [], courseDirty: false, startTime: '15:30', geocoding: false,
+    geo: {}, courseMap: null, courseLine: null, courseRouteKey: '', courseRouteCache: {}, courseRouteSeq: 0 };
+  var ADDKID_GEO = { lat: null, lng: null, label: '', query: '' };
 
   /* =============== 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호) =============== */
   var PIN_KEY = 'jinseong-kendo-pin-v1';
@@ -997,7 +1022,9 @@
   function shuttleBoardingOf(kidId) {
     var st = shuttleStatus[kidId];
     if (st && st.ride_date === kstTodayIso() && SHUTTLE_LABELS[st.boarding]) return st.boarding;
-    return 'ride';
+    var kid = KIDS[kidId];
+    var days = normalizeShuttleDays(kid && kid.shuttleDays);
+    return days.indexOf(kstWeekday()) >= 0 ? 'ride' : 'off';
   }
   function hhmmToMin(s) {
     var m = /^([0-9]{1,2}):([0-9]{2})$/.exec(String(s || '').trim());
@@ -1027,32 +1054,65 @@
     if (r.indexOf('매곡') >= 0) return SHUTTLE_ROUTE_COORDS['매곡동'];
     return null;
   }
-  // 탑승 장소 → 좌표 (무료 Nominatim 지오코딩 · 광주광역시 범위 안 결과만 사용 · 실패 시 null)
+  // 주소·장소 → 좌표 (Supabase Edge Function geocode: Kakao Local 우선 · Nominatim fallback)
+  function geocodeAddress(stop, hint) {
+    var s = String(stop || '').replace(/\s+/g, ' ').trim();
+    if (s.length < 2) return Promise.resolve(null);
+    var key = s + '|' + String(hint || '').trim();
+    if (Object.prototype.hasOwnProperty.call(SHUTTLE_GEO_ADDR, key)) return Promise.resolve(SHUTTLE_GEO_ADDR[key]);
+    var cfg = window.JINSEONG_SUPABASE || {};
+    var base = cfg.functionsUrl || (cfg.url ? cfg.url + '/functions/v1' : '');
+    function viaEdge() {
+      if (!base || typeof fetch !== 'function') return Promise.reject(new Error('no edge'));
+      return fetch(base + '/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': cfg.anonKey || '', 'Authorization': 'Bearer ' + (cfg.anonKey || '') },
+        body: JSON.stringify({ query: s, hint: String(hint || '').trim() })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('geocode ' + r.status);
+        return r.json();
+      }).then(function (j) {
+        if (!j || !j.ok) return null;
+        var lat = Number(j.lat), lng = Number(j.lng);
+        if (isNaN(lat) || isNaN(lng)) return null;
+        return { lat: lat, lng: lng, label: j.label || s, address: j.address || '', source: j.source || 'kakao' };
+      });
+    }
+    function viaOsm() {
+      if (typeof fetch !== 'function') return Promise.resolve(null);
+      var q = [s, String(hint || '').trim(), '광주광역시'].filter(Boolean).join(' ');
+      var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=' + encodeURIComponent(q);
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { /* noop */ } }, 6000) : null;
+      return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error('geocode ' + r.status);
+        return r.json();
+      }).then(function (arr) {
+        if (Array.isArray(arr) && arr.length) {
+          var lat = Number(arr[0].lat), lng = Number(arr[0].lon);
+          if (!isNaN(lat) && !isNaN(lng) && lat >= 35.05 && lat <= 35.30 && lng >= 126.75 && lng <= 127.10) {
+            return { lat: lat, lng: lng, label: arr[0].name || String(arr[0].display_name || '').split(',')[0] || s, address: arr[0].display_name || '', source: 'osm' };
+          }
+        }
+        return null;
+      }).catch(function () { if (timer) clearTimeout(timer); return null; });
+    }
+    return viaEdge().then(function (hit) { return hit || viaOsm(); }).catch(function () { return viaOsm(); }).then(function (hit) {
+      SHUTTLE_GEO_ADDR[key] = hit;
+      return hit;
+    });
+  }
+  // 탑승 장소 → 좌표 (오늘 코스 자동 계산용 · geocodeAddress 사용 · 실패 시 null)
   function geocodeStop(route, stop) {
     var s = String(stop || '').trim();
     if (!s) return Promise.resolve({ hit: null, requested: false });
     var key = String(route || '').trim() + '|' + s;
     if (Object.prototype.hasOwnProperty.call(SHUTTLE_GEO, key)) return Promise.resolve({ hit: SHUTTLE_GEO[key], requested: false });
-    if (typeof fetch !== 'function') return Promise.resolve({ hit: null, requested: false });
-    var q = [s, String(route || '').trim(), '광주광역시'].filter(Boolean).join(' ');
-    var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=kr&accept-language=ko&q=' + encodeURIComponent(q);
-    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { /* noop */ } }, 6000) : null;
-    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
-      if (!r.ok) throw new Error('geocode ' + r.status);
-      return r.json();
-    }).then(function (arr) {
-      if (timer) clearTimeout(timer);
-      var hit = null;
-      if (Array.isArray(arr) && arr.length) {
-        var lat = Number(arr[0].lat), lng = Number(arr[0].lon);
-        if (!isNaN(lat) && !isNaN(lng) && lat >= 35.05 && lat <= 35.30 && lng >= 126.75 && lng <= 127.10) hit = { lat: lat, lng: lng };
-      }
-      SHUTTLE_GEO[key] = hit;
-      return { hit: hit, requested: true };
-    }).catch(function () {
-      if (timer) clearTimeout(timer);
-      return { hit: null, requested: true };
+    return geocodeAddress(s, String(route || '').trim()).then(function (hit) {
+      var res = hit ? { lat: hit.lat, lng: hit.lng } : null;
+      SHUTTLE_GEO[key] = res;
+      return { hit: res, requested: true, label: hit ? hit.label : '' };
     });
   }
   // 오늘만(임시) 승인된 수업 시간을 홈 화면 표시값에 반영 (원래 class_time 은 그대로 보관)
@@ -1248,7 +1308,52 @@
     SHUTTLE_LIVE.map = null;
     SHUTTLE_LIVE.dojoMarker = null;
     SHUTTLE_LIVE.carMarker = null;
+    SHUTTLE_LIVE.pickupMarker = null;
+    SHUTTLE_LIVE.pickupPoint = null;
+    SHUTTLE_LIVE.pickupKey = '';
     SHUTTLE_LIVE.fitKey = '';
+  }
+  // 내 아이 픽업 위치 (오늘 임시 정류장 좌표 → 고정 픽업 좌표 shuttle_lat/lng)
+  function kidPickupPoint(kidId) {
+    var kid = KIDS[kidId];
+    if (!kid) return null;
+    var st = shuttleStatus[kidId];
+    var today = kstTodayIso();
+    var row = (st && st.ride_date === today) ? st : null;
+    if (row && row.temp_stop && row.temp_stop_lat != null && row.temp_stop_lng != null) {
+      return { lat: Number(row.temp_stop_lat), lng: Number(row.temp_stop_lng), label: row.temp_stop || kid.shuttleStop || '픽업 장소', time: kid.shuttleTime || '' };
+    }
+    if (kid.shuttleLat != null && kid.shuttleLng != null && !isNaN(Number(kid.shuttleLat)) && !isNaN(Number(kid.shuttleLng))) {
+      return { lat: Number(kid.shuttleLat), lng: Number(kid.shuttleLng), label: kid.shuttleStop || '픽업 장소', time: kid.shuttleTime || '' };
+    }
+    return null;
+  }
+  function updatePickupMarker() {
+    var map = SHUTTLE_LIVE.map;
+    if (!map || !window.L) return;
+    var p = kidPickupPoint(state.activeKid);
+    if (!p) {
+      if (SHUTTLE_LIVE.pickupMarker) { try { map.removeLayer(SHUTTLE_LIVE.pickupMarker); } catch (e) { /* noop */ } }
+      SHUTTLE_LIVE.pickupMarker = null;
+      SHUTTLE_LIVE.pickupPoint = null;
+      SHUTTLE_LIVE.pickupKey = '';
+      return;
+    }
+    var key = p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + '|' + p.label + '|' + p.time;
+    if (!SHUTTLE_LIVE.pickupMarker) {
+      SHUTTLE_LIVE.pickupMarker = window.L.marker([p.lat, p.lng], {
+        icon: window.L.divIcon({ className: 'sh-marker', html: '<div class="sh-pin sh-pin--pickup">📍</div>', iconSize: [32, 32], iconAnchor: [16, 28] }),
+        interactive: false, keyboard: false
+      }).addTo(map);
+    } else {
+      SHUTTLE_LIVE.pickupMarker.setLatLng([p.lat, p.lng]);
+    }
+    if (SHUTTLE_LIVE.pickupKey !== key) {
+      SHUTTLE_LIVE.pickupMarker.unbindTooltip();
+      SHUTTLE_LIVE.pickupMarker.bindTooltip(esc('📍 ' + p.label + (p.time ? ' · 고정 ' + p.time : '')), { permanent: true, direction: 'top', offset: [0, -26], className: 'sh-pickup-tip' });
+    }
+    SHUTTLE_LIVE.pickupKey = key;
+    SHUTTLE_LIVE.pickupPoint = p;
   }
   function initShuttleMap() {
     var el = document.getElementById('shuttleMap');
@@ -1273,6 +1378,9 @@
       interactive: false, keyboard: false
     }).addTo(map);
     SHUTTLE_LIVE.carMarker = null;
+    SHUTTLE_LIVE.pickupMarker = null;
+    SHUTTLE_LIVE.pickupPoint = null;
+    SHUTTLE_LIVE.pickupKey = '';
     SHUTTLE_LIVE.fitKey = '';
     setTimeout(function () { try { if (SHUTTLE_LIVE.map) SHUTTLE_LIVE.map.invalidateSize(); } catch (e) { /* noop */ } }, 120);
   }
@@ -1284,6 +1392,8 @@
     var d = SHUTTLE_LIVE.data;
     var running = !!(d && d.is_running);
     var hasPos = running && d.lat != null && d.lng != null;
+    updatePickupMarker();
+    var pp = SHUTTLE_LIVE.pickupPoint;
     if (badge) {
       badge.classList.toggle('on', running);
       badge.textContent = running ? ('운행 중 · ' + shuttleAgo(d.updated_at)) : '운행 중 아님';
@@ -1295,7 +1405,7 @@
           ? ('🚌 차량 운행 중 · ' + shuttleAgo(d.updated_at) + (d.route_label ? ' · ' + d.route_label : ''))
           : '🚌 차량 운행 중 · 위치를 확인하고 있어요';
       } else {
-        note.textContent = '지금은 차량 운행 중이 아니에요';
+        note.textContent = '지금은 차량 운행 중이 아니에요' + (pp ? (' · 📍 ' + pp.label + ' 픽업 위치를 보여드려요') : '');
       }
     }
     var map = SHUTTLE_LIVE.map;
@@ -1317,11 +1427,18 @@
         SHUTTLE_LIVE.fitKey = key;
         map.fitBounds([[Math.min(DOJO_LAT, lat), Math.min(DOJO_LNG, lng)], [Math.max(DOJO_LAT, lat), Math.max(DOJO_LNG, lng)]], { padding: [42, 42], maxZoom: 17, animate: false });
       }
-    } else if (SHUTTLE_LIVE.carMarker) {
-      try { map.removeLayer(SHUTTLE_LIVE.carMarker); } catch (e) { /* noop */ }
-      SHUTTLE_LIVE.carMarker = null;
-      SHUTTLE_LIVE.fitKey = '';
-      map.setView([DOJO_LAT, DOJO_LNG], 15);
+    } else {
+      if (SHUTTLE_LIVE.carMarker) {
+        try { map.removeLayer(SHUTTLE_LIVE.carMarker); } catch (e) { /* noop */ }
+        SHUTTLE_LIVE.carMarker = null;
+      }
+      // 운행 중이 아니면 내 아이 픽업 위치 중심으로 (없으면 도장)
+      var viewKey = pp ? ('pickup:' + pp.lat.toFixed(5) + ',' + pp.lng.toFixed(5)) : 'dojo';
+      if (SHUTTLE_LIVE.fitKey !== viewKey) {
+        SHUTTLE_LIVE.fitKey = viewKey;
+        if (pp) map.setView([pp.lat, pp.lng], 16, { animate: false });
+        else map.setView([DOJO_LAT, DOJO_LNG], 15, { animate: false });
+      }
     }
   }
   function renderShuttleCard() {
@@ -1350,6 +1467,7 @@
             '<h2>🚌 오늘 도장 차량</h2>' +
             '<p class="sh-route"></p>' +
             '<p class="sh-fixed-time" hidden></p>' +
+            '<p class="sh-dayoff" hidden></p>' +
             '<p class="sh-course" hidden></p>' +
             '<p class="sh-temp-time" hidden></p>' +
           '</div>' +
@@ -1434,20 +1552,32 @@
     var tempChanged = !!(todayRow && (todayRow.temp_route || todayRow.temp_stop));
     var routeEl = $('.sh-route', card);
     if (routeEl) routeEl.textContent = '🚏 ' + route + (stop ? ' · ' + stop : '') + (tempChanged ? ' (오늘만)' : '');
+    var kidDays = normalizeShuttleDays(kid.shuttleDays);
+    var todayInDays = kidDays.indexOf(kstWeekday()) >= 0;
+    var daysTxt = shuttleDaysText(kidDays);
     var fixedTimeEl = $('.sh-fixed-time', card);
     if (fixedTimeEl) {
-      if (kid.shuttleTime) {
-        fixedTimeEl.hidden = false;
-        fixedTimeEl.textContent = '🕐 고정 탑승 시간 ' + kid.shuttleTime;
-      } else {
-        fixedTimeEl.hidden = true;
-        fixedTimeEl.textContent = '';
-      }
+      fixedTimeEl.hidden = false;
+      fixedTimeEl.textContent = '🕐 고정 탑승 ' + daysTxt + (kid.shuttleTime ? ' ' + kid.shuttleTime : '');
     }
     var boarding = shuttleBoardingOf(kidId);
+    var dayoffEl = $('.sh-dayoff', card);
+    if (dayoffEl) {
+      var explicitRideToday = !!(todayRow && todayRow.boarding === 'ride');
+      if (!todayInDays && explicitRideToday) {
+        dayoffEl.hidden = false;
+        dayoffEl.textContent = '📅 오늘만 차량 탑승으로 설정했어요 · 고정 요일 ' + daysTxt;
+      } else if (!todayInDays) {
+        dayoffEl.hidden = false;
+        dayoffEl.textContent = '📅 오늘은 고정 차량 요일이 아니에요 · 오늘만 타려면 아래 ‘🚌 차량 탑승’ 버튼을 눌러 주세요';
+      } else {
+        dayoffEl.hidden = true;
+        dayoffEl.textContent = '';
+      }
+    }
     var badge = $('.sh-badge', card);
     if (badge) {
-      badge.textContent = boarding === 'ride' ? '🚌 차량 탑승' : '🚶 직접 등하원';
+      badge.textContent = boarding === 'ride' ? '🚌 차량 탑승' : (boarding === 'pickup' ? '🚶 직접 등하원' : '📅 오늘 차량 없음');
       badge.classList.toggle('pickup', boarding === 'pickup');
     }
     var courseEl = $('.sh-course', card);
@@ -2623,6 +2753,10 @@
       parent_name: r.parent_name || '', parent_phone: r.parent_phone || '', student_phone: r.student_phone || '',
       dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
       shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '', shuttle_time: r.shuttle_time || '',
+      shuttle_days: normalizeShuttleDays(r.shuttle_days),
+      shuttle_lat: (r.shuttle_lat != null && r.shuttle_lat !== '' && isFinite(Number(r.shuttle_lat))) ? Number(r.shuttle_lat) : null,
+      shuttle_lng: (r.shuttle_lng != null && r.shuttle_lng !== '' && isFinite(Number(r.shuttle_lng))) ? Number(r.shuttle_lng) : null,
+      parent_count: Number(r.parent_count || 0),
       status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
@@ -2648,6 +2782,25 @@
     return '<option value="">권역 선택</option>' + list.map(function (r) {
       return '<option value="' + esc(r) + '"' + (cur === r ? ' selected' : '') + '>' + esc(r) + '</option>';
     }).join('');
+  }
+  // 사범님 명부용: 표준 권역 + ✏️ 직접 입력 (cur 이 비표준이면 '직접 입력' 선택 상태)
+  function shuttleRouteOptionsEx(cur) {
+    var isCustom = !!cur && SHUTTLE_ROUTES.indexOf(cur) < 0;
+    return '<option value="">권역 선택</option>' + SHUTTLE_ROUTES.map(function (r) {
+      return '<option value="' + esc(r) + '"' + (!isCustom && cur === r ? ' selected' : '') + '>' + esc(r) + '</option>';
+    }).join('') + '<option value="__custom__"' + (isCustom ? ' selected' : '') + '>✏️ 직접 입력</option>';
+  }
+  function readRouteWithCustom(selectEl, customEl) {
+    if (!selectEl) return '';
+    if (selectEl.value === '__custom__') return String((customEl && customEl.value) || '').trim();
+    return String(selectEl.value || '').trim();
+  }
+  function setGeoMsg(el, text, isError) {
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('is-error', !!isError);
+    el.classList.toggle('is-ok', !!text && !isError);
   }
 
   function renderAdminReal() {
@@ -2697,7 +2850,8 @@
         return '<option value="' + r + '"' + (ui.reason[id] === r ? ' selected' : '') + '>' + r + '</option>';
       }).join('');
       var adultRow = isAdultFields(s.clsName, s.grade);
-      var rowSub = adultRow ? ('성인부 · ' + esc(s.rank) + ' · 관원 화면 연동') : (esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동');
+      var parentTxt = s.parent_count > 0 ? (' · 학부모 연동 ' + s.parent_count + '명') : '';
+      var rowSub = (adultRow ? ('성인부 · ' + esc(s.rank) + ' · 관원 화면 연동') : (esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동')) + parentTxt;
       var parentLabelTxt = adultRow ? '보호자/비상' : '학부모';
       var studentLabelTxt = adultRow ? '관원(본인)' : '아이';
       var pDigits = phoneDigits(s.parent_phone), sDigits = phoneDigits(s.student_phone);
@@ -2758,9 +2912,15 @@
         '</div>' +
         '<div class="roster-shuttle">' +
           '<label class="chk chk--shuttle"><input type="checkbox" data-sh-use="' + id + '"' + (s.shuttle_use ? ' checked' : '') + '><span>🚌 차량 이용</span></label>' +
-          '<select data-sh-route="' + id + '" aria-label="' + esc(s.name) + ' 차량 권역">' + shuttleRouteOptions(s.shuttle_route) + '</select>' +
-          '<input type="text" data-sh-stop="' + id + '" value="' + esc(s.shuttle_stop || '') + '" placeholder="탑승 장소 메모" maxlength="60" aria-label="' + esc(s.name) + ' 탑승 장소 메모">' +
+          '<select data-sh-route="' + id + '" aria-label="' + esc(s.name) + ' 차량 권역">' + shuttleRouteOptionsEx(s.shuttle_route) + '</select>' +
+          '<input type="text" class="sh-route-custom" data-sh-route-text="' + id + '" value="' + esc((s.shuttle_route && SHUTTLE_ROUTES.indexOf(s.shuttle_route) < 0) ? s.shuttle_route : '') + '" placeholder="권역 직접 입력 (예: 삼각동)" maxlength="40" aria-label="' + esc(s.name) + ' 차량 권역 직접 입력"' + ((s.shuttle_route && SHUTTLE_ROUTES.indexOf(s.shuttle_route) < 0) ? '' : ' hidden') + '>' +
           '<label class="sh-time-wrap"><span>🕐 고정 탑승</span><input type="time" data-sh-time="' + id + '" value="' + esc(s.shuttle_time || '') + '" aria-label="' + esc(s.name) + ' 고정 탑승 시간"></label>' +
+          '<div class="sh-days-wrap"><span class="sh-days-label">📅 탑승 요일</span><div class="day-chips" data-sh-days="' + id + '" role="group" aria-label="' + esc(s.name) + ' 고정 탑승 요일">' + dayChipsHTML('data-sh-day="' + id + '"', s.shuttle_days) + '</div></div>' +
+          '<div class="sh-pickup-wrap">' +
+            '<label class="sh-stop-wrap"><span>📍 픽업 장소</span><input type="text" data-sh-stop="' + id + '" value="' + esc(s.shuttle_stop || '') + '" placeholder="예: 일곡위파크 정문 앞" maxlength="60" aria-label="' + esc(s.name) + ' 픽업 장소"></label>' +
+            '<button type="button" class="btn btn-ghost btn-sm sh-geo-btn" data-sh-geo="' + id + '">📍 지도 위치 찾기</button>' +
+            '<span class="sh-geo-msg" data-sh-geo-msg="' + id + '"' + (s.shuttle_lat != null && s.shuttle_lng != null ? '' : ' hidden') + '>' + (s.shuttle_lat != null && s.shuttle_lng != null ? '📍 지도 반영됨' : '') + '</span>' +
+          '</div>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-sh-save="' + id + '">저장</button>' +
         '</div>' +
         danBlock +
@@ -2794,18 +2954,85 @@
         saveStudentPin(id, ((inp && inp.value) || '').trim());
       });
     });
+    // 관원별 저장된 픽업 좌표를 캐시에 올린다 (픽업 장소/권역이 그대로면 재사용)
+    (ADMIN.roster || []).forEach(function (s) {
+      if (s.shuttle_lat != null && s.shuttle_lng != null) {
+        ADMIN_SHUTTLE.geo[s.id] = { lat: s.shuttle_lat, lng: s.shuttle_lng, label: '저장된 위치', query: (s.shuttle_route || '') + '|' + (s.shuttle_stop || '') };
+      } else {
+        delete ADMIN_SHUTTLE.geo[s.id];
+      }
+    });
+    $all('[data-sh-route]', roster).forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var id = sel.getAttribute('data-sh-route');
+        var txt = roster.querySelector('[data-sh-route-text="' + id + '"]');
+        if (txt) {
+          txt.hidden = sel.value !== '__custom__';
+          if (!txt.hidden) { try { txt.focus(); } catch (e) { /* noop */ } }
+        }
+      });
+    });
+    $all('[data-sh-geo]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-sh-geo');
+        var route = roster.querySelector('[data-sh-route="' + id + '"]');
+        var routeTxtEl = roster.querySelector('[data-sh-route-text="' + id + '"]');
+        var stop = roster.querySelector('[data-sh-stop="' + id + '"]');
+        var msgEl = roster.querySelector('[data-sh-geo-msg="' + id + '"]');
+        var stopTxt = String((stop && stop.value) || '').trim();
+        var routeTxt = readRouteWithCustom(route, routeTxtEl);
+        if (stopTxt.length < 2) { setGeoMsg(msgEl, '📍 픽업 장소를 먼저 입력해 주세요', true); return; }
+        b.disabled = true;
+        setGeoMsg(msgEl, '위치 찾는 중…', false);
+        geocodeAddress(stopTxt, routeTxt).then(function (hit) {
+          b.disabled = false;
+          if (hit) {
+            ADMIN_SHUTTLE.geo[id] = { lat: hit.lat, lng: hit.lng, label: hit.label, query: routeTxt + '|' + stopTxt };
+            setGeoMsg(msgEl, '📍 지도 반영됨 · ' + hit.label + (hit.address ? ' (' + hit.address + ')' : ''), false);
+          } else {
+            setGeoMsg(msgEl, '⚠️ 위치를 찾지 못했어요 — 주소를 더 구체적으로 적어 주세요', true);
+          }
+        });
+      });
+    });
     $all('[data-sh-save]', roster).forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-sh-save');
         var use = roster.querySelector('[data-sh-use="' + id + '"]');
         var route = roster.querySelector('[data-sh-route="' + id + '"]');
+        var routeTxtEl = roster.querySelector('[data-sh-route-text="' + id + '"]');
         var stop = roster.querySelector('[data-sh-stop="' + id + '"]');
         var time = roster.querySelector('[data-sh-time="' + id + '"]');
-        saveStudentShuttle(id, {
+        var msgEl = roster.querySelector('[data-sh-geo-msg="' + id + '"]');
+        var days = $all('[data-sh-day="' + id + '"]', roster).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+        var routeTxt = readRouteWithCustom(route, routeTxtEl);
+        var stopTxt = stop ? String(stop.value || '').trim() : '';
+        var patch = {
           shuttle_use: !!(use && use.checked),
-          shuttle_route: route ? route.value : '',
-          shuttle_stop: stop ? String(stop.value || '').trim() : '',
-          shuttle_time: time ? String(time.value || '').trim() : ''
+          shuttle_route: routeTxt,
+          shuttle_stop: stopTxt,
+          shuttle_time: time ? String(time.value || '').trim() : '',
+          shuttle_days: days,
+          shuttle_lat: null,
+          shuttle_lng: null
+        };
+        var qKey = routeTxt + '|' + stopTxt;
+        var cached = ADMIN_SHUTTLE.geo[id];
+        function send(lat, lng) { patch.shuttle_lat = lat; patch.shuttle_lng = lng; saveStudentShuttle(id, patch); }
+        if (!stopTxt) { send(null, null); return; }
+        if (cached && cached.query === qKey && cached.lat != null) { send(cached.lat, cached.lng); return; }
+        b.disabled = true;
+        setGeoMsg(msgEl, '위치 찾는 중…', false);
+        geocodeAddress(stopTxt, routeTxt).then(function (hit) {
+          b.disabled = false;
+          if (hit) {
+            ADMIN_SHUTTLE.geo[id] = { lat: hit.lat, lng: hit.lng, label: hit.label, query: qKey };
+            setGeoMsg(msgEl, '📍 지도 반영됨 · ' + hit.label, false);
+            send(hit.lat, hit.lng);
+          } else {
+            setGeoMsg(msgEl, '⚠️ 위치를 찾지 못해 주소만 저장합니다', true);
+            send(null, null);
+          }
         });
       });
     });
@@ -2873,7 +3100,7 @@
     rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: patch })
       .then(function () {
         var label = patch.shuttle_use
-          ? ('차량 이용 · ' + (patch.shuttle_route || '권역 미지정') + (patch.shuttle_stop ? ' · ' + patch.shuttle_stop : '') + (patch.shuttle_time ? ' · 고정 탑승 ' + patch.shuttle_time : ''))
+          ? ('차량 이용 · ' + (patch.shuttle_route || '권역 미지정') + (patch.shuttle_stop ? ' · ' + patch.shuttle_stop : '') + (patch.shuttle_time ? ' · 고정 ' + patch.shuttle_time : '') + (Array.isArray(patch.shuttle_days) ? ' · ' + shuttleDaysText(patch.shuttle_days) : ''))
           : '차량 이용 안 함';
         showToast(rs.name + ' ' + label + ' 저장됨');
         ADMIN_SHUTTLE.courseDirty = false; // 고정 탑승 시간이 바뀌면 오늘 코스 기본값도 다시 채운다
@@ -2900,6 +3127,17 @@
       ADMIN_SHUTTLE.reqs = Array.isArray(res[2]) ? res[2] : [];
       renderAdminShuttle();
     }).catch(function () { /* noop */ });
+  }
+  function rowShuttleDays(r) { return normalizeShuttleDays(r && r.shuttle_days); }
+  function rowRidesToday(r) {
+    var b = (r && r.boarding) || '';
+    if (b === 'pickup' || b === 'skip') return false;
+    if (b === 'ride') return true; // 학부모가 오늘 직접 탑승으로 지정·승인 → 요일과 무관하게 포함
+    return rowShuttleDays(r).indexOf(kstWeekday()) >= 0;
+  }
+  function rowIsDayOff(r) {
+    var b = (r && r.boarding) || '';
+    return !b && rowShuttleDays(r).indexOf(kstWeekday()) < 0;
   }
   function renderAdminShuttle() {
     var box = $('#adminShuttleRoster');
@@ -2934,21 +3172,24 @@
       box.innerHTML = '<div class="log-empty">차량 이용 관원이 없습니다. 위 관원 명부에서 <b>🚌 차량 이용</b>을 체크하고 저장해 주세요.</div>';
       return;
     }
+    var todayKo = kstWeekday();
+    var activeRows = rows.filter(function (r) { return !rowIsDayOff(r); });
+    var dayOffRows = rows.filter(rowIsDayOff);
     var groups = {}; var order = [];
     SHUTTLE_ROUTES.concat(['미지정']).forEach(function (r) { groups[r] = []; order.push(r); });
-    rows.forEach(function (r) {
+    activeRows.forEach(function (r) {
       var key = (r.route && String(r.route).trim()) ? String(r.route).trim() : '미지정';
       if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push(r);
     });
-    box.innerHTML = order.filter(function (k) { return groups[k] && groups[k].length; }).map(function (route) {
+    var groupsHtml = order.filter(function (k) { return groups[k] && groups[k].length; }).map(function (route) {
       var list = groups[route].slice().sort(function (a, b) {
         var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
         var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
         if (ao !== bo) return ao - bo;
         return String(a.name).localeCompare(String(b.name));
       });
-      var ride = list.filter(function (r) { return (r.boarding || 'ride') === 'ride'; }).length;
+      var ride = list.filter(rowRidesToday).length;
       var pickup = list.filter(function (r) { return r.boarding === 'pickup'; }).length;
       var skip = list.filter(function (r) { return r.boarding === 'skip'; }).length;
       return '<div class="sh-group">' +
@@ -2970,6 +3211,8 @@
           var hasTemp = !!(r.temp_route || r.temp_stop || r.temp_class_time);
           var orderTag = (r.stop_order != null) ? '<span class="sh-order">' + esc(String(r.stop_order)) + '번' + (r.eta_time ? ' · ' + esc(r.eta_time) : '') + '</span>' : '';
           var fixedTag = r.shuttle_time ? '<span class="sh-fixed">🕐 고정 ' + esc(r.shuttle_time) + '</span>' : '';
+          var daysTag = '<span class="sh-days-chip">📅 ' + esc(shuttleDaysText(r.shuttle_days)) + '</span>';
+          var geoTip = (r.shuttle_lat != null && r.shuttle_lng != null) ? '<span class="sh-geo-chip">📍 픽업 핀</span>' : '';
           var sub = [r.class_name, r.grade].filter(Boolean).join(' · ');
           if (r.temp_class_time) sub += ' · 오늘 ' + r.temp_class_time;
           return '<div class="sh-row">' +
@@ -2978,6 +3221,8 @@
             telHtml +
             orderTag +
             fixedTag +
+            daysTag +
+            geoTip +
             (hasTemp ? '<span class="sh-temp">오늘만</span>' : '') +
             '<span class="sh-chip ' + b + '">' + lbl + '</span>' +
             (r.stop ? '<span class="sh-stop">🚏 ' + esc(r.stop) + '</span>' : '') +
@@ -2985,6 +3230,25 @@
         }).join('') + '</div>' +
       '</div>';
     }).join('');
+    var offHtml = '';
+    if (dayOffRows.length) {
+      offHtml = '<div class="sh-group sh-off-days">' +
+        '<div class="sh-group-head"><strong>🚫 오늘 미탑승 요일 · 오늘(' + esc(todayKo) + ')은 고정 요일 아님 ' + dayOffRows.length + '명</strong>' +
+          '<div class="sh-group-counts"><span class="sh-count">오늘 코스 기본 제외</span></div></div>' +
+        '<div class="sh-rows">' + dayOffRows.map(function (r) {
+          return '<div class="sh-row is-off">' +
+            '<strong>' + esc(r.name) + '</strong>' +
+            '<small>' + esc([r.class_name, r.grade].filter(Boolean).join(' · ')) + '</small>' +
+            '<span class="sh-days-chip">📅 ' + esc(shuttleDaysText(r.shuttle_days)) + '</span>' +
+            (r.shuttle_time ? '<span class="sh-fixed">🕐 고정 ' + esc(r.shuttle_time) + '</span>' : '') +
+            ((r.shuttle_lat != null && r.shuttle_lng != null) ? '<span class="sh-geo-chip">📍 픽업 핀</span>' : '') +
+            '<span class="sh-chip skip">오늘 미탑승 요일</span>' +
+            (r.stop ? '<span class="sh-stop">🚏 ' + esc(r.stop) + '</span>' : '') +
+          '</div>';
+        }).join('') + '</div>' +
+      '</div>';
+    }
+    box.innerHTML = groupsHtml + offHtml;
   }
 
   /* ----- 사범님 모드: 탑승 위치 · 시간 변경 신청 목록 (승인 자동 반영 · 반려) ----- */
@@ -3067,7 +3331,7 @@
   /* ----- 사범님 모드: 오늘 차량 코스 짜기 (순번 ▲▼ · 예정 시각 · 최단거리 자동 코스) ----- */
   function buildCourseFromRows() {
     var rows = ADMIN_SHUTTLE.rows || [];
-    var ride = rows.filter(function (r) { return (r.boarding || 'ride') === 'ride'; });
+    var ride = rows.filter(rowRidesToday);
     ride.sort(function (a, b) {
       var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
       var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
@@ -3080,27 +3344,120 @@
       return String(a.name).localeCompare(String(b.name));
     });
     ADMIN_SHUTTLE.course = ride.map(function (r) {
-      var hasLat = r.stop_lat != null && r.stop_lat !== '' && r.stop_lng != null && r.stop_lng !== '';
-      var lat = hasLat ? Number(r.stop_lat) : null;
-      var lng = hasLat ? Number(r.stop_lng) : null;
-      var ok = hasLat && !isNaN(lat) && !isNaN(lng);
+      // 좌표 우선순위: 오늘만 임시 정류장 → 픽업 장소 실제 좌표(shuttle_lat/lng) → 저장된 코스 좌표(stop_lat/lng)
+      var lat = null, lng = null, src = '';
+      function okNum(a, b) { return a != null && a !== '' && b != null && b !== '' && isFinite(Number(a)) && isFinite(Number(b)); }
+      if (r.temp_stop) {
+        if (okNum(r.stop_lat, r.stop_lng)) { lat = Number(r.stop_lat); lng = Number(r.stop_lng); src = 'temp'; }
+      } else if (okNum(r.shuttle_lat, r.shuttle_lng)) {
+        lat = Number(r.shuttle_lat); lng = Number(r.shuttle_lng); src = 'pickup';
+      } else if (okNum(r.stop_lat, r.stop_lng)) {
+        lat = Number(r.stop_lat); lng = Number(r.stop_lng); src = 'stop';
+      }
+      var ok = lat != null && lng != null && !isNaN(lat) && !isNaN(lng);
       return {
         student_id: r.student_id, name: r.name, route: r.route || '', stop: r.stop || '',
         eta_time: r.eta_time || r.shuttle_time || '', stop_order: r.stop_order == null ? null : Number(r.stop_order),
-        shuttle_time: r.shuttle_time || '',
-        lat: ok ? lat : null, lng: ok ? lng : null, exact: ok
+        shuttle_time: r.shuttle_time || '', shuttle_days: rowShuttleDays(r),
+        lat: ok ? lat : null, lng: ok ? lng : null, exact: ok, geo_source: src
       };
     });
   }
   function courseSig() {
     return JSON.stringify([ADMIN_SHUTTLE.startTime, (ADMIN_SHUTTLE.course || []).map(function (c) {
-      return [c.student_id, c.name, c.route, c.stop, c.eta_time || '', c.exact ? 1 : 0];
+      return [c.student_id, c.name, c.route, c.stop, c.eta_time || '', c.exact ? 1 : 0, c.lat == null ? '' : c.lat, c.lng == null ? '' : c.lng];
     })]);
+  }
+  function destroyAdminCourseMap() {
+    if (ADMIN_SHUTTLE.courseMap) {
+      try { ADMIN_SHUTTLE.courseMap.remove(); } catch (e) { /* noop */ }
+    }
+    ADMIN_SHUTTLE.courseMap = null;
+    ADMIN_SHUTTLE.courseLine = null;
+    ADMIN_SHUTTLE.courseRouteSeq++;
+  }
+  function straightKm(pts) {
+    var t = 0;
+    for (var i = 1; i < pts.length; i++) t += haversineKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    return t;
+  }
+  function drawOsrmRoute(map, data, note) {
+    if (!map || !window.L) return;
+    if (ADMIN_SHUTTLE.courseLine) { try { map.removeLayer(ADMIN_SHUTTLE.courseLine); } catch (e) { /* noop */ } }
+    ADMIN_SHUTTLE.courseLine = window.L.polyline(data.coords, { color: '#1E3A8A', weight: 5, opacity: .85 }).addTo(map);
+    if (note) note.textContent = '🛣️ 실제 도로 경로 · 약 ' + (data.distance / 1000).toFixed(1) + 'km · 약 ' + Math.max(1, Math.round(data.duration / 60)) + '분 (OSRM) · 출발(🏯) → 1번 → … 순서';
+  }
+  function initAdminCourseMap() {
+    var el = document.getElementById('adminCourseMap');
+    destroyAdminCourseMap();
+    if (!el) return;
+    if (!window.L || !window.L.map) {
+      el.classList.add('is-nomap');
+      el.textContent = '지도 라이브러리를 불러오지 못했어요.';
+      return;
+    }
+    var note = document.getElementById('shCourseMapNote');
+    var list = ADMIN_SHUTTLE.course || [];
+    var map = window.L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false, dragging: true });
+    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    ADMIN_SHUTTLE.courseMap = map;
+    // 출발: 도장(🏯)
+    window.L.marker([DOJO_LAT, DOJO_LNG], {
+      icon: window.L.divIcon({ className: 'sh-marker', html: '<div class="sh-pin sh-pin--dojo">🏯</div>', iconSize: [32, 32], iconAnchor: [16, 16] }),
+      interactive: false, keyboard: false
+    }).addTo(map).bindTooltip('출발 · 진성검도관', { permanent: true, direction: 'top', offset: [0, -16], className: 'sh-pickup-tip' });
+    var latlngs = [[DOJO_LAT, DOJO_LNG]];
+    list.forEach(function (c, i) {
+      var lat = c.lat, lng = c.lng, approx = false;
+      if (lat == null || lng == null) {
+        var rc = routeCoord(c.route) || [DOJO_LAT, DOJO_LNG];
+        lat = rc[0]; lng = rc[1]; approx = true;
+      }
+      latlngs.push([lat, lng]);
+      var icon = window.L.divIcon({ className: 'sh-marker', html: '<div class="sh-pin sh-pin--stop' + (approx ? ' is-approx' : '') + '">' + (i + 1) + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+      var tip = '<b>' + (i + 1) + '. ' + esc(c.name) + (approx ? ' (권역 위치)' : '') + '</b>' + (c.stop ? '<br>' + esc(c.stop) : '') + (c.eta_time ? '<br>예정 ' + esc(c.eta_time) : '');
+      window.L.marker([lat, lng], { icon: icon, keyboard: false }).addTo(map)
+        .bindTooltip(tip, { direction: 'top', offset: [0, -14], className: 'sh-pickup-tip', html: true });
+    });
+    // 먼저 직선(점선)으로 즉시 표시 → 도로 경로를 받으면 실선으로 교체
+    ADMIN_SHUTTLE.courseLine = window.L.polyline(latlngs, { color: '#1E3A8A', weight: 3, opacity: .55, dashArray: '5 7' }).addTo(map);
+    if (latlngs.length > 1) map.fitBounds(window.L.latLngBounds(latlngs), { padding: [34, 34], maxZoom: 16, animate: false });
+    else map.setView([DOJO_LAT, DOJO_LNG], 15);
+    setTimeout(function () { try { map.invalidateSize(); } catch (e) { /* noop */ } }, 120);
+    if (note) note.textContent = latlngs.length > 1 ? '지도 위 번호 순서대로 경로를 계산 중…' : '탑승 예정 관원이 없어 출발지만 표시해요';
+    if (latlngs.length < 2) return;
+    var coordsKey = latlngs.map(function (ll) { return ll[0].toFixed(5) + ',' + ll[1].toFixed(5); }).join(';');
+    var seq = ++ADMIN_SHUTTLE.courseRouteSeq;
+    var cached = ADMIN_SHUTTLE.courseRouteCache[coordsKey];
+    if (cached) { drawOsrmRoute(map, cached, note); return; }
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { /* noop */ } }, 8000) : null;
+    var path = latlngs.map(function (ll) { return ll[1].toFixed(6) + ',' + ll[0].toFixed(6); }).join(';');
+    var url = 'https://router.project-osrm.org/route/v1/driving/' + path + '?overview=full&geometries=geojson&steps=false';
+    fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (timer) clearTimeout(timer);
+      if (!r.ok) throw new Error('osrm ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      if (seq !== ADMIN_SHUTTLE.courseRouteSeq) return;
+      var route = j && j.routes && j.routes[0];
+      if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates)) throw new Error('no route');
+      var data = { coords: route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }), distance: route.distance, duration: route.duration };
+      ADMIN_SHUTTLE.courseRouteCache[coordsKey] = data;
+      drawOsrmRoute(map, data, note);
+    }).catch(function () {
+      if (timer) clearTimeout(timer);
+      if (seq !== ADMIN_SHUTTLE.courseRouteSeq) return;
+      var n2 = document.getElementById('shCourseMapNote');
+      if (n2) n2.textContent = '🛣️ 도로 경로를 불러오지 못해 직선(점선)으로 표시합니다 · 약 ' + straightKm(latlngs).toFixed(1) + 'km';
+    });
   }
   function renderAdminCourse(force) {
     var box = $('#adminShuttleCourse');
     if (!box) return;
-    var rideIds = (ADMIN_SHUTTLE.rows || []).filter(function (r) { return (r.boarding || 'ride') === 'ride'; })
+    var rideIds = (ADMIN_SHUTTLE.rows || []).filter(rowRidesToday)
       .map(function (r) { return r.student_id; }).sort().join(',');
     var curIds = (ADMIN_SHUTTLE.course || []).map(function (c) { return c.student_id; }).sort().join(',');
     if (ADMIN_SHUTTLE.courseDirty && rideIds !== curIds) ADMIN_SHUTTLE.courseDirty = false;
@@ -3111,6 +3468,7 @@
     box.hidden = false;
     var list = ADMIN_SHUTTLE.course || [];
     if (!list.length) {
+      destroyAdminCourseMap();
       box.innerHTML = '<div class="sh-course-head"><strong>🗺️ 오늘 차량 코스</strong><span class="sh-course-n">탑승 예정 관원이 없어요</span></div>';
       return;
     }
@@ -3124,7 +3482,8 @@
         list.map(function (c, i) {
           return '<div class="sh-course-row" data-course-id="' + esc(c.student_id) + '">' +
             '<span class="sh-course-no">' + (i + 1) + '</span>' +
-            '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop, c.shuttle_time ? ('고정 ' + c.shuttle_time) : ''].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
+            '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop, c.shuttle_time ? ('고정 ' + c.shuttle_time) : '', '📅 ' + shuttleDaysText(c.shuttle_days)].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
+            (c.exact ? '<span class="sh-geo-chip">📍 픽업 핀</span>' : '') +
             '<div class="sh-course-move">' +
               '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
               '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (i === list.length - 1 ? ' disabled' : '') + '>▼</button>' +
@@ -3134,6 +3493,10 @@
             '</label>' +
           '</div>';
         }).join('') +
+      '</div>' +
+      '<div class="sh-course-map-wrap">' +
+        '<div class="sh-course-map" id="adminCourseMap" aria-label="오늘 차량 코스 지도"></div>' +
+        '<p class="sh-course-map-note" id="shCourseMapNote"></p>' +
       '</div>' +
       '<div class="sh-course-foot">' +
         '<span class="sh-course-info" id="shCourseInfo">순서 ▲▼ 조정 · 예정 시간 입력 후 저장</span>' +
@@ -3162,6 +3525,7 @@
     if (autoBtn) autoBtn.addEventListener('click', autoShortestCourse);
     var saveBtn = $('#shCourseSaveBtn', box);
     if (saveBtn) saveBtn.addEventListener('click', saveAdminCourse);
+    initAdminCourseMap();
   }
   function moveCourse(i, dir) {
     var list = ADMIN_SHUTTLE.course || [];
@@ -3396,6 +3760,43 @@
       .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
   }
 
+  function akRouteValue() {
+    var sel = $('#akShuttleRoute');
+    var custom = $('#akShuttleRouteCustom');
+    if (!sel) return '';
+    if (sel.value === '__custom__') return String((custom && custom.value) || '').trim();
+    return String(sel.value || '').trim();
+  }
+  function syncAkRouteUI() {
+    var sel = $('#akShuttleRoute');
+    var wrap = $('#akShuttleRouteCustomWrap');
+    if (!sel || !wrap) return;
+    wrap.hidden = sel.value !== '__custom__';
+  }
+  function akDaysValue() {
+    return $all('#akShuttleDays input[type="checkbox"]').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+  }
+  function akGeoLookup() {
+    var stopTxt = (($('#akShuttleStop') && $('#akShuttleStop').value) || '').trim();
+    var routeTxt = akRouteValue();
+    var msgEl = $('#akShuttleGeoMsg');
+    var btn = $('#akShuttleGeoBtn');
+    if (stopTxt.length < 2) { setGeoMsg(msgEl, '📍 픽업 장소를 먼저 입력해 주세요', true); return; }
+    var qKey = routeTxt + '|' + stopTxt;
+    if (btn) btn.disabled = true;
+    setGeoMsg(msgEl, '위치 찾는 중…', false);
+    geocodeAddress(stopTxt, routeTxt).then(function (hit) {
+      if (btn) btn.disabled = false;
+      if (hit) {
+        ADDKID_GEO = { lat: hit.lat, lng: hit.lng, label: hit.label, query: qKey };
+        setGeoMsg(msgEl, '📍 지도 반영됨 · ' + hit.label + (hit.address ? ' (' + hit.address + ')' : ''), false);
+      } else {
+        ADDKID_GEO = { lat: null, lng: null, label: '', query: qKey };
+        setGeoMsg(msgEl, '⚠️ 위치를 찾지 못했어요 — 주소를 더 구체적으로 적어 주세요', true);
+      }
+    });
+  }
+
   function handleAddKidSubmit(e) {
     e.preventDefault();
     var msgEl = $('#addKidMsg');
@@ -3420,20 +3821,51 @@
       student_phone: ($('#akStudentPhone').value || '').trim()
     };
     if (pin) patch.student_pin = pin;
+    var routeVal = akRouteValue();
+    var stopVal = (($('#akShuttleStop') && $('#akShuttleStop').value) || '').trim();
+    var daysVal = akDaysValue();
     patch.shuttle_use = !!($('#akShuttleUse') && $('#akShuttleUse').checked);
-    patch.shuttle_route = ($('#akShuttleRoute') && $('#akShuttleRoute').value) || '';
-    patch.shuttle_stop = (($('#akShuttleStop') && $('#akShuttleStop').value) || '').trim();
+    patch.shuttle_route = routeVal;
+    patch.shuttle_stop = stopVal;
     patch.shuttle_time = ($('#akShuttleTime') && $('#akShuttleTime').value) || '';
+    patch.shuttle_days = daysVal;
+    patch.shuttle_lat = null;
+    patch.shuttle_lng = null;
     var btn = e.target.querySelector('button[type="submit"]');
+    function submit(lat, lng) {
+      patch.shuttle_lat = lat;
+      patch.shuttle_lng = lng;
+      if (btn) btn.disabled = true;
+      rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
+        showToast('👏 ' + row.name + ' 등록 완료 · 간편번호 ' + row.student_pin + (lat != null ? ' · 📍 지도 반영' : ''));
+        e.target.reset();
+        ADDKID_GEO = { lat: null, lng: null, label: '', query: '' };
+        syncAddKidClassUI();
+        syncAkRouteUI();
+        setGeoMsg($('#akShuttleGeoMsg'), '', false);
+        $all('#akShuttleDays input[type="checkbox"]').forEach(function (c) { c.checked = true; });
+        return adminRefreshRoster();
+      }).catch(function (err) {
+        fail('등록 실패: ' + ((err && err.message) || err));
+      }).then(function () { if (btn) btn.disabled = false; });
+    }
+    if (!stopVal) { submit(null, null); return; }
+    var qKey = routeVal + '|' + stopVal;
+    if (ADDKID_GEO.query === qKey && ADDKID_GEO.lat != null) { submit(ADDKID_GEO.lat, ADDKID_GEO.lng); return; }
+    var msgEl2 = $('#akShuttleGeoMsg');
     if (btn) btn.disabled = true;
-    rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
-      showToast('👏 ' + row.name + ' 등록 완료 · 간편번호 ' + row.student_pin);
-      e.target.reset();
-      syncAddKidClassUI();
-      return adminRefreshRoster();
-    }).catch(function (err) {
-      fail('등록 실패: ' + ((err && err.message) || err));
-    }).then(function () { if (btn) btn.disabled = false; });
+    setGeoMsg(msgEl2, '위치 찾는 중…', false);
+    geocodeAddress(stopVal, routeVal).then(function (hit) {
+      if (btn) btn.disabled = false;
+      if (hit) {
+        ADDKID_GEO = { lat: hit.lat, lng: hit.lng, label: hit.label, query: qKey };
+        setGeoMsg(msgEl2, '📍 지도 반영됨 · ' + hit.label, false);
+        submit(hit.lat, hit.lng);
+      } else {
+        setGeoMsg(msgEl2, '⚠️ 위치를 찾지 못해 주소만 등록합니다', true);
+        submit(null, null);
+      }
+    });
   }
 
   /* ----- 새 관원 등록: 성인부 선택 시 학년 자동·연락처 라벨 전환 ----- */
@@ -4160,6 +4592,9 @@
       initial: initialOf(r.name), rank: r.rank || '무급',
       dan_acquired_at: r.dan_acquired_at || '', workshop_count: Number(r.workshop_count || 0), workshop_notes: r.workshop_notes || '',
       shuttle_use: !!r.shuttle_use, shuttle_route: r.shuttle_route || '', shuttle_stop: r.shuttle_stop || '', shuttle_time: r.shuttle_time || '',
+      shuttleDays: normalizeShuttleDays(r.shuttle_days),
+      shuttleLat: (r.shuttle_lat != null && r.shuttle_lat !== '' && isFinite(Number(r.shuttle_lat))) ? Number(r.shuttle_lat) : null,
+      shuttleLng: (r.shuttle_lng != null && r.shuttle_lng !== '' && isFinite(Number(r.shuttle_lng))) ? Number(r.shuttle_lng) : null,
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
       unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
@@ -4681,7 +5116,8 @@
     myChildren.forEach(function (c) {
       newKids[c.id] = { id: c.id, name: c.name, grade: c.grade, clsName: c.clsName, initial: c.initial, absences: [], classTime: c.classTime,
         danAcquiredAt: c.dan_acquired_at || '', workshopCount: Number(c.workshop_count || 0), workshopNotes: c.workshop_notes || '',
-        shuttleUse: !!c.shuttle_use, shuttleRoute: c.shuttle_route || '', shuttleStop: c.shuttle_stop || '', shuttleTime: c.shuttle_time || '' };
+        shuttleUse: !!c.shuttle_use, shuttleRoute: c.shuttle_route || '', shuttleStop: c.shuttle_stop || '', shuttleTime: c.shuttle_time || '',
+        shuttleDays: normalizeShuttleDays(c.shuttleDays), shuttleLat: c.shuttleLat, shuttleLng: c.shuttleLng };
     });
     KIDS = newKids;
 
@@ -4836,6 +5272,16 @@
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
     var akClassSel = $('#akClass');
     if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
+    var akRouteSel = $('#akShuttleRoute');
+    if (akRouteSel) akRouteSel.addEventListener('change', syncAkRouteUI);
+    var akGeoBtn = $('#akShuttleGeoBtn');
+    if (akGeoBtn) akGeoBtn.addEventListener('click', akGeoLookup);
+    var akStopInp = $('#akShuttleStop');
+    if (akStopInp) akStopInp.addEventListener('input', function () {
+      var q = akRouteValue() + '|' + String(akStopInp.value || '').trim();
+      if (ADDKID_GEO.query && ADDKID_GEO.query !== q) setGeoMsg($('#akShuttleGeoMsg'), '', false);
+    });
+    syncAkRouteUI();
     var addSchedForm = $('#addSchedForm');
     if (addSchedForm) addSchedForm.addEventListener('submit', handleAddSchedSubmit);
     var asType = $('#asType');
