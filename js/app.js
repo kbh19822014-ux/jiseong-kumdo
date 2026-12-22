@@ -1666,7 +1666,7 @@
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderInquiries(); return; }
+    if (sb) { renderAdminReal(); renderInquiries(); loadInquiries(); return; }
     renderAdminDemo();
   }
 
@@ -2262,7 +2262,10 @@
   function initialOf(name) {
     var n = String(name || '').trim();
     if (!n) return '?';
-    return n.length >= 3 ? n.charAt(1) : n.slice(-1);
+    var last = n.slice(-1);
+    var code = last.charCodeAt(0);
+    if (n.length >= 3 && code >= 0xAC00 && code <= 0xD7A3) return last;
+    return n.charAt(0).toUpperCase();
   }
   function kstTodayIso() {
     var d = new Date(Date.now() + 9 * 3600 * 1000);
