@@ -3006,6 +3006,8 @@
     rpcCall('instructor_save_shuttle_course', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso(), p_items: items })
       .then(function (res) {
         ADMIN_SHUTTLE.courseDirty = false;
+        var sb2 = $('#shCourseSaveBtn');
+        if (sb2) { sb2.disabled = false; sb2.textContent = '오늘 코스 저장'; }
         showToast('🚌 오늘 차량 코스 저장됨 · ' + ((res && res.count) ? res.count : items.length) + '명');
         return loadInstructorShuttle();
       })
