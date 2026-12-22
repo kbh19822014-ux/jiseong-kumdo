@@ -1,0 +1,1918 @@
+/* =========================================================
+   진성검도관 학부모 웹앱 — 시안 (등·하원 · 일정 · 수련앨범 · 공지 · 사범님 모드)
+   ========================================================= */
+(function () {
+  'use strict';
+
+  /* =============== 공통 유틸 =============== */
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function isoDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function todayDate() { var n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+  function parseISO(s) { var p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function fmtNow() { var n = new Date(); return pad(n.getHours()) + ':' + pad(n.getMinutes()); }
+  function dateShort(s) { var d = parseISO(s); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')'; }
+  function dateDot(s) { var d = parseISO(s); return (d.getMonth() + 1) + '.' + pad(d.getDate()) + ' (' + WEEK[d.getDay()] + ')'; }
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+
+  /* =============== 데이터 =============== */
+  var KIDS = {
+    dokyung: { id: 'dokyung', name: '김도경', grade: '초4', clsName: '유초등부', initial: '도', absences: [4, 15], classTime: '16:00 – 17:00' },
+    doeun: { id: 'doeun', name: '김도은', grade: '초3', clsName: '유초등부', initial: '은', absences: [9], classTime: '16:00 – 17:00' }
+  };
+  var KID_ORDER = ['dokyung', 'doeun'];
+
+  /* =============== 급수/단수 · 수련 레벨 · 칭찬 스티커 · 검도 장비 =============== */
+  var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단'];
+  var LEVEL_NAMES = ['초심자', '수련생', '검객', '사범후보', '명인'];
+  var PRAISE_REASONS = ['예의바른 인사', '큰 목소리 기합', '기본기 자세', '정리정돈'];
+  var TAB_LABEL = { home: '홈', schedule: '일정안내', mission: '장비·미션', album: '수련앨범', admin: '사범님' };
+
+  var GEAR = [
+    { id: 'top',     name: '도복 상의', sub: '기본 지급 · 진성관 흰 도복 상의', req: 0 },
+    { id: 'hakama',  name: '도복 하의', sub: '하카마 · 도복 상·하의 완성',      req: 5 },
+    { id: 'shinai',  name: '죽도',      sub: '죽으로 만든 수련용 검',           req: 10 },
+    { id: 'gasang',  name: '갑상',      sub: '진성관 珍 명패 · 호구 1단계',      req: 15 },
+    { id: 'gap',     name: '갑',        sub: '가슴 보호대 · 호구 2단계',         req: 20 },
+    { id: 'tenugui', name: '면수건',    sub: '호면 속에 쓰는 두건',             req: 25 },
+    { id: 'koteL',   name: '호완 (좌)', sub: '왼손 호완 · 호구 3단계',           req: 30 },
+    { id: 'koteR',   name: '호완 (우)', sub: '오른손 호완 · 호구 4단계',         req: 35 },
+    { id: 'men',     name: '호면',      sub: '호구 풀세트 완성!',               req: 40 }
+  ];
+  var GEAR_IDS = GEAR.map(function (g) { return g.id; });
+  function gearById(id) { for (var i = 0; i < GEAR.length; i++) if (GEAR[i].id === id) return GEAR[i]; return null; }
+  function defaultEquipped() { return { top: true, hakama: false, shinai: false, gasang: false, gap: false, tenugui: false, koteL: false, koteR: false, men: false }; }
+
+  var SEED_LOGS = {
+    dokyung: [
+      { date: '2026-12-22', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-12-21', reason: '기본기 자세', delta: 1 },
+      { date: '2026-12-19', reason: '이번 달 15회 출석 미션', delta: 3 },
+      { date: '2026-12-18', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-12-17', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-16', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-12-15', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-14', reason: '기본기 자세', delta: 1 },
+      { date: '2026-12-12', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-11', reason: '연속 5일 등원 미션', delta: 2 },
+      { date: '2026-12-11', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-12-10', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-12-09', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-08', reason: '기본기 자세', delta: 1 },
+      { date: '2026-12-07', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-12-05', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-12-03', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-02', reason: '기본기 자세', delta: 1 },
+      { date: '2026-12-01', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-11-30', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-11-28', reason: '기본기 자세', delta: 1 },
+      { date: '2026-11-27', reason: '정리정돈', delta: 1 },
+      { date: '2026-11-26', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-11-25', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-11-24', reason: '기본기 자세', delta: 1 },
+      { date: '2026-11-21', reason: '정리정돈', delta: 1 },
+      { date: '2026-11-20', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-11-19', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-11-18', reason: '기본기 자세', delta: 1 }
+    ],
+    doeun: [
+      { date: '2026-12-22', reason: '예의바른 인사', delta: 1 },
+      { date: '2026-12-19', reason: '큰 목소리 기합', delta: 1 },
+      { date: '2026-12-18', reason: '이번 달 15회 출석 미션', delta: 3 },
+      { date: '2026-12-17', reason: '기본기 자세', delta: 1 },
+      { date: '2026-12-16', reason: '정리정돈', delta: 1 },
+      { date: '2026-12-15', reason: '연속 5일 등원 미션', delta: 2 }
+    ]
+  };
+
+  var CLASS_LABEL = { kids: '초등부', youth: '중·고등부', adult: '성인부', event: '심사·대회' };
+  var CLASS_FILTERS = [
+    { key: 'all', label: '전체' },
+    { key: 'kids', label: '초등부' },
+    { key: 'youth', label: '중·고등부' },
+    { key: 'adult', label: '성인부' },
+    { key: 'event', label: '심사·대회' }
+  ];
+
+  var NOTICES = [
+    {
+      id: 'n1', tag: '필독', date: '2026-12-18', title: '12월 25일(금) 성탄절 휴관 안내',
+      body: [
+        '<b>12월 25일(금) 성탄절</b>에는 도장을 운영하지 않습니다.',
+        '수련은 12월 24일(목)까지 정상 운영하며, 12월 26일(토) 주말 수련도 그대로 진행합니다.',
+        '휴관일에는 등·하원 알림이 전송되지 않습니다. 가족과 따뜻한 시간 보내세요.'
+      ]
+    },
+    {
+      id: 'n2', tag: '모집', date: '2026-12-16', title: '2027년 1월 겨울방학 특강 신청 안내',
+      body: [
+        '겨울방학을 맞아 초등부 <b>기본기 집중 특강</b>을 4주간 진행합니다.',
+        '기간: 2027년 1월 4일(월) ~ 1월 29일(금) · 월·수·금 오전 10:00 – 11:00',
+        '정원: 초등부 12명 · 신청은 사범님께 문자 또는 도장 전화(062-447-0606)로 받습니다.',
+        '기존 오후 수련 시간은 그대로 이어서 참여할 수 있습니다.'
+      ]
+    },
+    {
+      id: 'n3', tag: '일정', date: '2026-12-15', title: '제30회 정기 승급심사 일정 및 신청 안내',
+      body: [
+        '일시: <b>2027년 1월 9일(토) 오전 10:00</b> · 장소: 진성검도관',
+        '대상: 승급을 희망하는 전 관원 (유초등부 · 청소년부 · 성인부)',
+        '신청: 12월 31일(목)까지 사범님께 신청서를 제출해 주세요.',
+        '심사 종목: 기본 동작 · 발도 · 죽도 대련 · 예절'
+      ]
+    },
+    {
+      id: 'n4', tag: '안내', date: '2026-12-10', title: '학부모 웹앱 등·하원 알림 서비스 오픈',
+      body: [
+        '도장에서 등원·하원을 처리하면 학부모님 화면의 오늘 현황이 <b>바로</b> 바뀝니다.',
+        '새로 추가된 <b>수련앨범</b>에서 사범님이 올려 주신 수련 사진·영상과 코멘트를 확인하실 수 있습니다.',
+        '도장 일정과 휴관일도 일정안내 탭에서 한눈에 보실 수 있습니다.'
+      ]
+    },
+    {
+      id: 'n5', tag: '안내', date: '2026-12-01', title: '제29회 정기 승급심사 결과 및 승급자 명단',
+      body: [
+        '12월 1일(화) 실시한 제29회 정기 승급심사 결과를 안내드립니다.',
+        '초등부 8명, 청소년부 5명, 성인부 2명이 승급했습니다. 승급증은 다음 수련 시간에 전달합니다.',
+        '개인별 결과가 궁금하신 경우 사범님께 편하게 문의해 주세요.'
+      ]
+    }
+  ];
+
+  var EVENTS = [
+    { date: '2026-12-25', type: 'closed', title: '성탄절 휴관', time: '종일', place: '도장 휴관', desc: '성탄절을 맞아 도장을 쉽니다. 12월 26일(토) 주말 수련은 정상 운영합니다.' },
+    { date: '2026-12-28', type: 'event', title: '겨울방학 기본기 집중 특강 (12/28~30)', time: '10:00 – 12:00', place: '진성검도관', desc: '유초등부 기본기·체력 집중 지도 3일간 진행합니다. 참가 신청은 사범님께 문의해 주세요.' },
+    { date: '2027-01-01', type: 'closed', title: '신정 휴관', time: '종일', place: '도장 휴관', desc: '1월 1일(금) 신정에는 도장을 운영하지 않습니다.' },
+    { date: '2027-01-09', type: 'exam', title: '제30회 정기 승급심사', time: '10:00 시작', place: '진성검도관', desc: '유초등부 10:00, 청소년부 10:40 순으로 진행합니다. 심사비는 당일 접수합니다.' },
+    { date: '2027-01-17', type: 'event', title: '신년 합동연무 · 가족 교류회', time: '10:00 – 12:00', place: '진성검도관', desc: '전 반 합동 수련 후 가족과 함께하는 교류 시간을 가집니다.' },
+    { date: '2027-01-24', type: 'contest', title: '진성관 신년 한마음 대회', time: '09:00 – 15:00', place: '체육관 (추후 안내)', desc: '광주권 도장이 함께하는 친선 대회입니다. 참가 신청은 1월 12일(화)까지.' }
+  ];
+  var EV_TYPE_LABEL = { exam: '심사', contest: '대회', closed: '휴관', event: '행사·특강' };
+
+  var BASE_ALBUM = [
+    { id: 'a1', type: 'photo', cls: 'kids', date: '2026-12-19', title: '토요일 기본기 수련', comment: '기본기 발차기·머리치기 자세가 많이 좋아졌습니다!', scene: 'swing', kid: 'dokyung' },
+    { id: 'a2', type: 'video', cls: 'youth', date: '2026-12-18', title: '청소년부 죽도 대련', comment: '죽도 끝까지 집중하는 모습이 눈에 띕니다. 상대를 배려하는 예의도 함께 자라고 있어요.', scene: 'duel', duration: '0:24' },
+    { id: 'a3', type: 'photo', cls: 'event', date: '2026-12-13', title: '제29회 정기 승급심사', comment: '긴장한 가운데서도 발도 소리가 또렷했습니다. 모두 수고 많았어요!', scene: 'exam' },
+    { id: 'a4', type: 'photo', cls: 'kids', date: '2026-12-12', title: '처음 호면 쓰기 연습', comment: '처음 호면을 쓴 도은이가 끝까지 잘 버텼습니다. 이제 진짜 검도인의 얼굴이에요.', scene: 'group', kid: 'doeun' },
+    { id: 'a5', type: 'video', cls: 'adult', date: '2026-12-11', title: '성인부 발도 연습', comment: '발도 때의 호흡이 안정되었습니다. 어깨 힘을 조금만 더 빼 보세요.', scene: 'swing2', duration: '0:31' },
+    { id: 'a6', type: 'photo', cls: 'youth', date: '2026-12-05', title: '토요일 합동 연무', comment: '선배와 후배가 함께 기본기를 맞춰 보았습니다. 서로 인사하는 모습이 참 보기 좋았어요.', scene: 'group2' },
+    { id: 'a7', type: 'photo', cls: 'event', date: '2026-11-22', title: '가을 한마음 대회', comment: '끝까지 최선을 다한 관원 모두에게 박수를 보냅니다.', scene: 'trophy' }
+  ];
+
+  /* =============== 상태 =============== */
+  var STORAGE_KEY = 'jinseong-kendo-app-v1';
+  var DEFAULT_STATE = {
+    activeKid: 'dokyung',
+    attendance: {
+      dokyung: { status: 'in', inTime: '16:05', outTime: null },
+      doeun: { status: 'out', inTime: '15:55', outTime: '18:10' }
+    },
+    customAlbum: [],
+    albumSeen: false,
+    // 급수/단수
+    ranks: { dokyung: '초단', doeun: '2급' },
+    // 스티커: stickers = 현재 레벨 사이클 스티커(장비 해금 기준), lifetime = 누적 칭찬 스티커
+    stickers: { dokyung: 32, doeun: 9 },
+    lifetime: { dokyung: 72, doeun: 9 },
+    // 수련 레벨과 달성 훈장(별)
+    level: { dokyung: 2, doeun: 1 },
+    stars: { dokyung: 1, doeun: 0 },
+    levelLog: {
+      dokyung: [{ date: '2026-11-17', from: 1, to: 2, name: '수련생', stars: 1, cycleStickers: 40, total: 40 }],
+      doeun: []
+    },
+    stickerLog: SEED_LOGS,
+    // 장비 9단계: 해금 목록 · 착용 상태
+    gear: {
+      dokyung: {
+        unlocked: ['top', 'hakama', 'shinai', 'gasang', 'gap', 'tenugui', 'koteL'],
+        equipped: { top: true, hakama: true, shinai: true, gasang: true, gap: true, tenugui: true, koteL: true, koteR: false, men: false }
+      },
+      doeun: {
+        unlocked: ['top', 'hakama'],
+        equipped: { top: true, hakama: true, shinai: false, gasang: false, gap: false, tenugui: false, koteL: false, koteR: false, men: false }
+      }
+    },
+    gearNews: { dokyung: false, doeun: false }
+  };
+  var state = loadState();
+  var ui = {
+    tab: 'home',
+    noticeFrom: 'home',
+    attSelectedDay: null,
+    albumCls: 'all',
+    albumDate: 'all',
+    schedMonth: null,
+    schedSelected: null,
+    schedView: 'month',
+    modalItem: null,
+    modalPlaying: false,
+    logExpanded: false,
+    reason: { dokyung: PRAISE_REASONS[0], doeun: PRAISE_REASONS[0] },
+    levelUpFx: null
+  }; var levelFxTimer = null;
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function loadState() {
+    var base = clone(DEFAULT_STATE);
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return base;
+      var saved = JSON.parse(raw);
+      if (saved && typeof saved === 'object') {
+        base.activeKid = KIDS[saved.activeKid] ? saved.activeKid : base.activeKid;
+        if (saved.attendance) {
+          KID_ORDER.forEach(function (id) {
+            var a = saved.attendance[id];
+            if (a && ['none', 'in', 'out'].indexOf(a.status) >= 0) {
+              base.attendance[id] = { status: a.status, inTime: a.inTime || null, outTime: a.outTime || null };
+            }
+          });
+        }
+        if (Array.isArray(saved.customAlbum)) base.customAlbum = saved.customAlbum;
+        base.albumSeen = !!saved.albumSeen;
+        KID_ORDER.forEach(function (id) {
+          if (saved.ranks && RANK_OPTIONS.indexOf(saved.ranks[id]) >= 0) base.ranks[id] = saved.ranks[id];
+          if (saved.stickers && typeof saved.stickers[id] === 'number' && saved.stickers[id] >= 0) base.stickers[id] = saved.stickers[id];
+          if (saved.lifetime && typeof saved.lifetime[id] === 'number' && saved.lifetime[id] >= 0) base.lifetime[id] = saved.lifetime[id];
+          if (saved.level && typeof saved.level[id] === 'number' && saved.level[id] >= 1) base.level[id] = saved.level[id];
+          if (saved.stars && typeof saved.stars[id] === 'number' && saved.stars[id] >= 0) base.stars[id] = saved.stars[id];
+          if (Array.isArray(saved.levelLog && saved.levelLog[id])) base.levelLog[id] = saved.levelLog[id];
+          if (Array.isArray(saved.stickerLog && saved.stickerLog[id])) base.stickerLog[id] = saved.stickerLog[id];
+          if (saved.gear && saved.gear[id] && Array.isArray(saved.gear[id].unlocked)) {
+            base.gear[id].unlocked = saved.gear[id].unlocked.filter(function (g) { return GEAR_IDS.indexOf(g) >= 0; });
+            if (base.gear[id].unlocked.indexOf('top') < 0) base.gear[id].unlocked.unshift('top');
+            var eq = saved.gear[id].equipped || {};
+            var defEq = defaultEquipped();
+            GEAR_IDS.forEach(function (gid) {
+              defEq[gid] = gid === 'top' ? true : !!eq[gid];
+            });
+            base.gear[id].equipped = defEq;
+          }
+          if (saved.gearNews) base.gearNews[id] = !!saved.gearNews[id];
+        });
+      }
+    } catch (e) { /* noop */ }
+    return base;
+  }
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      // 용량 초과 시 업로드 이미지 데이터를 줄여 다시 저장
+      try {
+        var slim = clone(state);
+        slim.customAlbum.forEach(function (it) { delete it.imageData; });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+      } catch (e2) { /* noop */ }
+    }
+  }
+
+  /* =============== 급수/단수 · 레벨 · 장비 도우미 =============== */
+  function rankOf(kidId) { return state.ranks[kidId] || '무급'; }
+  function rankClass(r) { return r === '무급' ? 'is-none' : /단$/.test(r) ? 'is-dan' : 'is-kyu'; }
+  function badgeHTML(kidId, extra) {
+    var r = rankOf(kidId);
+    return '<span class="grade-badge ' + rankClass(r) + (extra ? ' ' + extra : '') + '">' + esc(r) + '</span>';
+  }
+  function levelName(n) { return LEVEL_NAMES[Math.min(Math.max(n, 1), LEVEL_NAMES.length) - 1] || '명인'; }
+  function withRo(word) {
+    var c = word.charCodeAt(word.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return word + '으로';
+    return word + (((c - 0xAC00) % 28) ? '으로' : '로');
+  }
+  function levelInfo(kidId) {
+    var lv = state.level[kidId] || 1;
+    return { level: lv, name: levelName(lv), stars: state.stars[kidId] || 0 };
+  }
+  function nextLevelName(kidId) { var n = (state.level[kidId] || 1) + 1; return 'Lv.' + n + ' ' + levelName(n); }
+  function syncUnlocks(kidId) {
+    var g = state.gear[kidId];
+    var s = state.stickers[kidId] || 0;
+    var newly = [];
+    GEAR.forEach(function (it) {
+      if (g.unlocked.indexOf(it.id) < 0 && s >= it.req) {
+        g.unlocked.push(it.id);
+        if (it.id === 'top') g.equipped.top = true;
+        newly.push(it);
+      }
+    });
+    return newly;
+  }
+  function nextGear(kidId) {
+    var g = state.gear[kidId];
+    for (var i = 0; i < GEAR.length; i++) {
+      if (g.unlocked.indexOf(GEAR[i].id) < 0) return GEAR[i];
+    }
+    return null;
+  }
+  function unlockedCount(kidId) {
+    var g = state.gear[kidId];
+    var n = 0;
+    GEAR_IDS.forEach(function (id) { if (g.unlocked.indexOf(id) >= 0) n++; });
+    return n;
+  }
+  function updateMissionDot() {
+    var dot = $('#missionTabDot');
+    if (dot) dot.classList.toggle('off', !state.gearNews[state.activeKid]);
+  }
+  function renderUploadKidOptions() {
+    var sel = $('#upKid');
+    if (!sel) return;
+    var cur = sel.value;
+    sel.innerHTML = '<option value="">전체 / 반 전체</option>' + KID_ORDER.map(function (id) {
+      return '<option value="' + id + '">[' + esc(rankOf(id)) + '] ' + KIDS[id].name + '</option>';
+    }).join('');
+    sel.value = cur || '';
+  }
+  function refreshAll() {
+    renderKidSwitch();
+    renderHome();
+    renderAdmin();
+    renderUploadKidOptions();
+    renderMission();
+    updateMissionDot();
+  }
+
+  /* =============== 수련앨범 일러스트 (SVG) =============== */
+  var sceneUid = 0;
+  var PAL = {
+    navy: { bg1: '#21477A', bg2: '#0F2342', floor: 'rgba(255,255,255,.08)', floorLine: 'rgba(255,255,255,.12)', fig: '#F3EAD9', accent: '#C9A55C', gane: 'rgba(15,35,66,.6)', pleat: 'rgba(15,35,66,.35)', decor: 'rgba(235,218,181,.16)', text: 'rgba(235,218,181,.55)' },
+    dojo: { bg1: '#F6EBD5', bg2: '#E2CBA2', floor: '#D3B686', floorLine: 'rgba(15,35,66,.1)', fig: '#0F2342', accent: '#A8843D', gane: 'rgba(255,255,255,.55)', pleat: 'rgba(255,255,255,.3)', decor: 'rgba(168,132,61,.2)', text: 'rgba(15,35,66,.4)' },
+    sky: { bg1: '#E6EFFA', bg2: '#C1D4EB', floor: '#AEC3DE', floorLine: 'rgba(15,35,66,.08)', fig: '#0F2342', accent: '#B08A45', gane: 'rgba(255,255,255,.55)', pleat: 'rgba(255,255,255,.3)', decor: 'rgba(168,132,61,.22)', text: 'rgba(15,35,66,.35)' }
+  };
+
+  function kendoFigure(x, y, s, flip, arm, p) {
+    var f = p.fig, a = p.accent;
+    var arms = '';
+    var shinai = '';
+    if (arm === 'up') {
+      arms = '<path d="M-19 -102 Q-40 -118 -24 -136" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>' +
+             '<path d="M19 -102 Q40 -124 27 -138" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>';
+      shinai = '<path d="M4 -138 L60 -178" stroke="' + a + '" stroke-width="5" stroke-linecap="round"/>' +
+               '<path d="M22 -151 l4 5 M36 -161 l4 5 M50 -171 l4 5" stroke="' + p.bg2 + '" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>';
+    } else if (arm === 'forward') {
+      arms = '<path d="M19 -102 Q40 -102 49 -114" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>' +
+             '<path d="M-19 -102 Q4 -90 32 -104" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>';
+      shinai = '<path d="M48 -110 L112 -132" stroke="' + a + '" stroke-width="5" stroke-linecap="round"/>' +
+               '<path d="M66 -117 l2 6 M84 -123 l2 6 M102 -129 l2 6" stroke="' + p.bg2 + '" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>';
+    } else {
+      arms = '<path d="M-19 -102 Q-34 -82 -27 -60" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>' +
+             '<path d="M19 -102 Q34 -82 27 -60" stroke="' + f + '" stroke-width="12" fill="none" stroke-linecap="round"/>';
+      shinai = '<path d="M27 -61 L62 -8" stroke="' + a + '" stroke-width="5" stroke-linecap="round"/>' +
+               '<path d="M38 -43 l5 -4 M47 -30 l5 -4 M56 -18 l5 -4" stroke="' + p.bg2 + '" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>';
+    }
+    return '<g transform="translate(' + x + ' ' + y + ') scale(' + (flip ? -s : s) + ' ' + s + ')">' +
+      '<ellipse cx="0" cy="4" rx="38" ry="8" fill="rgba(8,18,36,.18)"/>' +
+      '<path d="M-30 0 C-25 -22 -21 -48 -18 -68 L18 -68 C21 -48 25 -22 30 0 Z" fill="' + f + '"/>' +
+      '<path d="M-11 -60 L-17 -5 M0 -62 L0 -5 M11 -60 L17 -5" stroke="' + p.pleat + '" stroke-width="1.8" fill="none"/>' +
+      '<rect x="-23" y="-108" width="46" height="42" rx="9" fill="' + f + '"/>' +
+      '<rect x="-23" y="-70" width="46" height="4" rx="2" fill="' + a + '" opacity=".85"/>' +
+      arms + shinai +
+      '<path d="M-20 -122 C-20 -144 -9 -153 0 -153 C9 -153 20 -144 20 -122 Z" fill="' + f + '"/>' +
+      '<g stroke="' + p.gane + '" stroke-width="1.5" fill="none">' +
+      '<path d="M-4 -124 V-105 M4 -124 V-105 M-11 -119 H11 M-11 -112 H11"/></g>' +
+      '</g>';
+  }
+
+  function sceneSVG(scene, cls) {
+    var p;
+    var palName = {
+      swing: 'dojo', duel: 'navy', exam: 'sky', group: 'dojo', swing2: 'navy', group2: 'sky', trophy: 'dojo', upload: 'navy'
+    }[scene] || 'navy';
+    if (scene === 'upload') palName = cls === 'kids' || cls === 'event' ? 'dojo' : 'navy';
+    p = PAL[palName];
+    var id = 'sc' + (++sceneUid);
+    var out = '<svg class="scene" viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0.4" y2="1">' +
+      '<stop offset="0" stop-color="' + p.bg1 + '"/><stop offset="1" stop-color="' + p.bg2 + '"/></linearGradient></defs>' +
+      '<rect width="400" height="225" fill="url(#' + id + ')"/>';
+
+    if (scene === 'swing') {
+      out += '<circle cx="322" cy="58" r="46" fill="' + p.decor + '"/>' +
+        '<circle cx="322" cy="58" r="64" fill="none" stroke="' + p.decor + '" stroke-width="1.5" stroke-dasharray="4 7"/>' +
+        '<text x="30" y="210" font-family="serif" font-size="120" font-weight="900" fill="' + p.decor + '">珍</text>' +
+        '<path d="M95 128 Q120 86 168 78" stroke="' + p.accent + '" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55"/>' +
+        '<path d="M82 140 Q112 92 172 82" stroke="' + p.accent + '" stroke-width="2" fill="none" stroke-linecap="round" opacity=".3"/>';
+    } else if (scene === 'swing2') {
+      out += '<circle cx="78" cy="62" r="52" fill="' + p.decor + '"/>' +
+        '<text x="286" y="208" font-family="serif" font-size="120" font-weight="900" fill="' + p.decor + '">珍</text>' +
+        '<path d="M210 62 L330 46" stroke="' + p.accent + '" stroke-width="2" opacity=".5"/>' +
+        '<path d="M214 74 L302 63" stroke="' + p.accent + '" stroke-width="1.5" opacity=".3"/>';
+    } else if (scene === 'duel') {
+      out += '<circle cx="200" cy="92" r="78" fill="none" stroke="' + p.decor + '" stroke-width="1.5" stroke-dasharray="5 8"/>' +
+        '<circle cx="200" cy="92" r="56" fill="' + p.decor + '" opacity=".5"/>' +
+        '<text x="22" y="210" font-family="serif" font-size="112" font-weight="900" fill="' + p.decor + '">珍</text>';
+    } else if (scene === 'exam') {
+      out += '<circle cx="200" cy="96" r="80" fill="' + p.decor + '"/>' +
+        '<circle cx="200" cy="96" r="94" fill="none" stroke="' + p.accent + '" stroke-width="2" stroke-dasharray="3 8" opacity=".6"/>' +
+        '<path d="M40 46 H360" stroke="' + p.accent + '" stroke-width="2" opacity=".35"/>' +
+        '<text x="200" y="42" text-anchor="middle" font-family="\'Noto Serif KR\', serif" font-size="17" font-weight="900" fill="' + p.text + '" letter-spacing="6">제29회 정기 승급심사</text>' +
+        '<text x="352" y="212" font-family="serif" font-size="92" font-weight="900" fill="' + p.decor + '">珍</text>';
+    } else if (scene === 'group') {
+      out += '<circle cx="318" cy="56" r="44" fill="' + p.decor + '"/>' +
+        '<text x="24" y="210" font-family="serif" font-size="112" font-weight="900" fill="' + p.decor + '">珍</text>' +
+        '<path d="M60 34 H145" stroke="' + p.accent + '" stroke-width="2" opacity=".35"/>';
+    } else if (scene === 'group2') {
+      out += '<circle cx="200" cy="44" r="34" fill="' + p.decor + '"/>' +
+        '<path d="M0 40 H400" stroke="' + p.accent + '" stroke-width="2" opacity=".25"/>' +
+        '<text x="330" y="212" font-family="serif" font-size="96" font-weight="900" fill="' + p.decor + '">珍</text>';
+    } else if (scene === 'trophy') {
+      out += '<circle cx="200" cy="96" r="84" fill="' + p.decor + '"/>' +
+        '<g fill="' + p.accent + '" opacity=".5"><circle cx="70" cy="46" r="5"/><circle cx="104" cy="28" r="3.5"/><circle cx="310" cy="40" r="5"/><circle cx="340" cy="72" r="3.5"/><circle cx="56" cy="90" r="3"/><circle cx="350" cy="120" r="3"/></g>' +
+        '<text x="40" y="212" font-family="serif" font-size="110" font-weight="900" fill="' + p.decor + '">珍</text>';
+    } else { /* upload placeholder */
+      out += '<circle cx="200" cy="95" r="66" fill="' + p.decor + '"/>' +
+        '<ellipse cx="200" cy="184" rx="74" ry="10" fill="rgba(8,18,36,.22)"/>' +
+        '<g transform="translate(200 94)" fill="none" stroke="' + p.fig + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".85">' +
+        '<rect x="-42" y="-28" width="84" height="58" rx="11"/><path d="M-16 -28 l7 -12 h18 l7 12"/><circle cx="0" cy="1" r="15"/></g>' +
+        '<text x="26" y="210" font-family="serif" font-size="86" font-weight="900" fill="' + p.decor + '">珍</text>';
+    }
+
+    out += '<rect x="0" y="168" width="400" height="57" fill="' + p.floor + '"/>' +
+      '<path d="M0 180 H400 M0 196 H400 M0 212 H400" stroke="' + p.floorLine + '" stroke-width="1"/>';
+
+    if (scene === 'swing') {
+      out += kendoFigure(200, 176, 0.8, false, 'up', p);
+    } else if (scene === 'swing2') {
+      out += kendoFigure(196, 176, 0.82, false, 'down', p);
+    } else if (scene === 'duel') {
+      out += kendoFigure(142, 176, 0.76, false, 'forward', p) + kendoFigure(262, 176, 0.76, true, 'forward', p);
+    } else if (scene === 'exam') {
+      out += kendoFigure(160, 178, 0.72, false, 'down', p) + kendoFigure(252, 178, 0.72, true, 'down', p);
+      out += '<g transform="translate(326 150)"><circle r="19" fill="' + p.accent + '"/><path d="M-8 1 l6 6 11 -12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>';
+    } else if (scene === 'group') {
+      out += kendoFigure(156, 176, 0.84, false, 'down', p) + kendoFigure(262, 178, 0.56, true, 'up', p);
+    } else if (scene === 'group2') {
+      out += kendoFigure(118, 176, 0.64, false, 'up', p) + kendoFigure(206, 176, 0.7, false, 'forward', p) + kendoFigure(296, 176, 0.64, true, 'up', p);
+    } else if (scene === 'trophy') {
+      out += '<g transform="translate(200 96)">' +
+        '<path d="M-34 -44 H34 V-12 C34 14 16 26 0 26 C-16 26 -34 14 -34 -12 Z" fill="' + p.accent + '"/>' +
+        '<path d="M-34 -36 H-52 C-52 -10 -42 -2 -30 -2 M34 -36 H52 C52 -10 42 -2 30 -2" fill="none" stroke="' + p.accent + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<rect x="-8" y="26" width="16" height="20" fill="' + p.accent + '"/>' +
+        '<rect x="-28" y="46" width="56" height="10" rx="4" fill="' + p.accent + '"/>' +
+        '<text x="0" y="4" text-anchor="middle" font-family="serif" font-size="30" font-weight="900" fill="#fff">珍</text>' +
+        '</g>' + kendoFigure(92, 176, 0.6, false, 'up', p) + kendoFigure(306, 176, 0.6, true, 'up', p);
+    }
+    out += '</svg>';
+    return out;
+  }
+
+  function thumbInner(item) {
+    if (item.imageData) return '<img class="scene" src="' + esc(item.imageData) + '" alt="">';
+    return sceneSVG(item.scene || 'upload', item.cls);
+  }
+
+  /* =============== 탭 전환 =============== */
+  function switchTab(name, opts) {
+    opts = opts || {};
+    if (['home', 'schedule', 'mission', 'album', 'notice', 'admin'].indexOf(name) < 0) name = 'home';
+    if (name === 'notice' && ui.tab && ui.tab !== 'notice') ui.noticeFrom = ui.tab;
+    ui.tab = name;
+    $all('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + name; });
+    $all('.tab').forEach(function (t) {
+      var on = t.getAttribute('data-tab') === name;
+      t.classList.toggle('on', on);
+      if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
+    var kidSwitch = $('#kidSwitch');
+    kidSwitch.style.display = name === 'admin' ? 'none' : '';
+    if (name === 'album') {
+      if (!state.albumSeen) { state.albumSeen = true; saveState(); }
+      $('#albumTabDot').classList.add('off');
+      renderAlbum();
+    }
+    if (name === 'mission') {
+      if (state.gearNews[state.activeKid]) { state.gearNews[state.activeKid] = false; saveState(); }
+      updateMissionDot();
+      renderMission();
+    }
+    if (name === 'admin') renderAdmin();
+    if (name === 'schedule') renderSchedule();
+    if (name === 'notice') {
+      var back = $('#noticeBack');
+      if (back) back.textContent = '← ' + withRo(TAB_LABEL[ui.noticeFrom] || '홈');
+      renderNotices(opts.openId);
+    }
+    if (name === 'home') renderHome();
+    if (!opts.keepScroll) window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  }
+
+  /* =============== 헤더: 관원 전환 =============== */
+  function renderKidSwitch() {
+    var box = $('#kidSwitch');
+    box.innerHTML = KID_ORDER.map(function (id) {
+      var k = KIDS[id];
+      var st = state.attendance[id].status;
+      var active = state.activeKid === id;
+      return '<button type="button" class="kid-btn' + (active ? ' active' : '') + '" role="tab" aria-selected="' + active + '" data-kid="' + id + '">' +
+        '<span class="kid-avatar">' + k.initial + '</span>' +
+        '<span class="k-text"><span class="k-name">' + badgeHTML(id, 'is-sm') + '<span>' + k.name + '</span></span><span class="k-grade">' + k.clsName + ' · ' + k.grade + '</span></span>' +
+        '<i class="kid-status-dot ' + st + '" title="등하원 상태"></i>' +
+        '</button>';
+    }).join('');
+    $all('.kid-btn', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.activeKid = b.getAttribute('data-kid');
+        saveState();
+        renderKidSwitch();
+        renderHome();
+        updateMissionDot();
+        if (ui.tab === 'mission') renderMission();
+      });
+    });
+  }
+
+  /* =============== 홈: 오늘의 등·하원 =============== */
+  function renderHome() {
+    var kid = KIDS[state.activeKid];
+    var att = state.attendance[state.activeKid];
+    var now = todayDate();
+    var todayLabel = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + WEEK[now.getDay()] + '요일 · 오늘';
+
+    var badge, sTitle, sSub, sTimeVal, sTimeLabel, sIcon;
+    if (att.status === 'in') {
+      badge = '<span class="status-badge in">수련 중</span>';
+      sTitle = '수련 중이에요';
+      sSub = '사범님과 함께 수련하고 있어요';
+      sTimeVal = att.inTime || '--:--'; sTimeLabel = '등원';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>';
+    } else if (att.status === 'out') {
+      badge = '<span class="status-badge out">하원 완료</span>';
+      sTitle = '하원 완료';
+      sSub = '오늘 수련을 잘 마치고 귀가했어요';
+      sTimeVal = att.outTime || '--:--'; sTimeLabel = '하원';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+    } else {
+      badge = '<span class="status-badge none">등원 전</span>';
+      sTitle = '아직 등원 전이에요';
+      sSub = '오늘 수련은 ' + kid.classTime + '에 시작합니다';
+      sTimeVal = '16:00'; sTimeLabel = '수련 시작';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+    }
+
+    var inDone = att.status === 'in' || att.status === 'out';
+    var outDone = att.status === 'out';
+
+    var html =
+      '<div class="today-top">' +
+        '<span class="today-date">' + todayLabel + '</span>' +
+        badge +
+      '</div>' +
+      '<div class="today-kid">' +
+        '<span class="kid-avatar-lg">' + kid.initial + '</span>' +
+        '<span><strong>' + badgeHTML(state.activeKid) + '<span>' + kid.name + '</span></strong><small>' + kid.clsName + ' · ' + kid.grade + ' · ' + kid.classTime + '</small></span>' +
+      '</div>' +
+      '<div class="status-hero ' + att.status + '">' +
+        '<span class="status-icon">' + sIcon + '</span>' +
+        '<div><div class="s-title">' + sTitle + '</div><div class="s-sub">' + sSub + '</div></div>' +
+        '<div class="s-time"><strong>' + sTimeVal + '</strong><small>' + sTimeLabel + '</small></div>' +
+      '</div>' +
+      '<div class="timeline ' + (att.status === 'out' ? 'p2' : att.status === 'in' ? 'p1' : '') + '">' +
+        '<div class="tl-step ' + (inDone ? 'done' : '') + '">' +
+          '<span class="tl-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' +
+          '<span class="tl-label">등원</span>' +
+          '<span class="tl-time">' + (att.inTime || '--:--') + '</span>' +
+        '</div>' +
+        '<div class="tl-step ' + (outDone ? 'done out' : (att.status === 'in' ? 'active' : '')) + '">' +
+          '<span class="tl-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>' +
+          '<span class="tl-label">하원</span>' +
+          '<span class="tl-time">' + (att.outTime || '--:--') + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="today-foot">' +
+        '<span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>오늘 수련 <b>' + kid.clsName + ' ' + kid.classTime + '</b></span>' +
+        '<span>진성검도관 · 매곡동</span>' +
+      '</div>';
+    $('#todayCard').innerHTML = html;
+
+    renderAttendance();
+  }
+
+  function renderAttendance() {
+    var kid = KIDS[state.activeKid];
+    var att = state.attendance[state.activeKid];
+    var now = todayDate();
+    var y = now.getFullYear(), m = now.getMonth() + 1;
+    var days = new Date(y, m, 0).getDate();
+    var firstDow = new Date(y, m - 1, 1).getDay();
+
+    $('#attMonthLabel').textContent = y + '년 ' + m + '월';
+
+    // 상태 계산
+    var cells = [];
+    var cnt = { present: 0, absent: 0, upcoming: 0 };
+    for (var d = 1; d <= days; d++) {
+      var dt = new Date(y, m - 1, d);
+      var dow = dt.getDay();
+      var isToday = sameDay(dt, now);
+      var isPast = dt < now;
+      var isHoliday = (m === 12 && d === 25);
+      var st;
+      if (isToday) {
+        st = att.status === 'none' ? 'upcoming' : 'present';
+      } else if (isPast) {
+        if (isHoliday || dow === 0) st = 'off';
+        else if (kid.absences.indexOf(d) >= 0) st = 'absent';
+        else st = 'present';
+      } else {
+        st = (isHoliday || dow === 0) ? 'off' : 'upcoming';
+      }
+      cells.push({ d: d, st: st, isToday: isToday, isHoliday: isHoliday, dow: dow });
+      if (st === 'present') cnt.present++;
+      else if (st === 'absent') cnt.absent++;
+      else if (st === 'upcoming') cnt.upcoming++;
+    }
+
+    var rated = cnt.present + cnt.absent;
+    var rate = rated ? Math.round((cnt.present / rated) * 100) : 0;
+    $('#attRate').textContent = rate;
+    var C = 2 * Math.PI * 42;
+    var ring = $('#attRing');
+    ring.style.strokeDasharray = C.toFixed(1);
+    ring.style.strokeDashoffset = (C * (1 - rate / 100)).toFixed(1);
+    $('#cntPresent').textContent = cnt.present;
+    $('#cntAbsent').textContent = cnt.absent;
+    $('#cntUpcoming').textContent = cnt.upcoming;
+
+    var html = WEEK.map(function (w, i) {
+      return '<span class="cal-dow' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + w + '</span>';
+    }).join('');
+    for (var e = 0; e < firstDow; e++) html += '<span class="cal-cell empty" aria-hidden="true"></span>';
+    cells.forEach(function (c) {
+      html += '<button type="button" class="cal-cell ' + c.st + (c.isToday ? ' today' : '') + (c.isHoliday ? ' holiday' : '') + '" data-day="' + c.d + '" aria-label="' + m + '월 ' + c.d + '일 ' + stLabel(c.st) + '">' +
+        '<span class="cal-num">' + c.d + '</span>' + (c.st === 'off' && c.isHoliday ? '<span class="cal-sub">휴관</span>' : '') + '</button>';
+    });
+    var cal = $('#attCalendar');
+    cal.innerHTML = html;
+    $all('.cal-cell[data-day]', cal).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var d = Number(b.getAttribute('data-day'));
+        showAttDetail(d);
+      });
+    });
+
+    // 기본 선택: 오늘
+    ui.attSelectedDay = now.getDate();
+    showAttDetail(ui.attSelectedDay);
+
+    function stLabel(st) { return { present: '출석', absent: '결석', upcoming: '예정', off: '휴관' }[st] || ''; }
+  }
+
+  function showAttDetail(day) {
+    var kid = KIDS[state.activeKid];
+    var att = state.attendance[state.activeKid];
+    var now = todayDate();
+    var d = parseISO(isoDate(now).slice(0, 8) + pad(day));
+    var isToday = sameDay(d, now);
+    var dow = d.getDay();
+    var isHoliday = d.getMonth() + 1 === 12 && day === 25;
+    var text;
+    if (isToday) {
+      if (att.status === 'in') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · 수련 중';
+      else if (att.status === 'out') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · ' + att.outTime + ' 하원';
+      else text = '<b>오늘</b> · 아직 등원 전 (' + kid.classTime + ' 수업)';
+    } else if (d < now) {
+      if (isHoliday) text = '<b>휴관</b> · 성탄절';
+      else if (dow === 0) text = '<b>휴관</b> · 일요일';
+      else if (kid.absences.indexOf(day) >= 0) text = '<b>결석</b> · 사범님 확인 완료';
+      else text = '<b>출석</b> · 수련 완료';
+    } else {
+      if (isHoliday) text = '<b>휴관 예정</b> · 성탄절';
+      else if (dow === 0) text = '<b>휴관</b> · 일요일';
+      else text = '<b>수련 예정일</b> · ' + kid.clsName + ' ' + kid.classTime;
+    }
+    $('#attDayDetail').innerHTML = (d.getMonth() + 1) + '월 ' + day + '일 (' + WEEK[dow] + ') · ' + text;
+    $all('#attCalendar .cal-cell[data-day]').forEach(function (c) {
+      c.classList.toggle('selected', Number(c.getAttribute('data-day')) === day);
+    });
+  }
+
+  /* =============== 일정안내 =============== */
+  function eventMonths() {
+    var arr = [];
+    EVENTS.forEach(function (ev) {
+      var k = ev.date.slice(0, 7);
+      if (arr.indexOf(k) < 0) arr.push(k);
+    });
+    return arr.sort();
+  }
+  function eventsOn(iso) { return EVENTS.filter(function (ev) { return ev.date === iso; }); }
+  function dday(iso) {
+    var t = todayDate(), e = parseISO(iso);
+    var diff = Math.round((e - t) / 86400000);
+    if (diff === 0) return '오늘';
+    if (diff > 0) return 'D-' + diff;
+    return '종료';
+  }
+
+  function renderSchedule() {
+    var months = eventMonths();
+    if (!ui.schedMonth) {
+      var nowKey = isoDate(todayDate()).slice(0, 7);
+      ui.schedMonth = months.indexOf(nowKey) >= 0 ? nowKey : months[0];
+    }
+    var idx = months.indexOf(ui.schedMonth);
+    var y = Number(ui.schedMonth.slice(0, 4)), m = Number(ui.schedMonth.slice(5, 7));
+    $('#schedMonthLabel').textContent = y + '년 ' + m + '월';
+    $('#schedPrev').disabled = idx <= 0;
+    $('#schedNext').disabled = idx >= months.length - 1;
+
+    var now = todayDate();
+    var days = new Date(y, m, 0).getDate();
+    var firstDow = new Date(y, m - 1, 1).getDay();
+    var html = WEEK.map(function (w, i) {
+      return '<span class="cal-dow' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + w + '</span>';
+    }).join('');
+    for (var e = 0; e < firstDow; e++) html += '<span class="cal-cell empty"></span>';
+
+    for (var d = 1; d <= days; d++) {
+      var iso = y + '-' + pad(m) + '-' + pad(d);
+      var evs = eventsOn(iso);
+      var dt = parseISO(iso);
+      var isToday = sameDay(dt, now);
+      var type = evs.length ? evs[0].type : '';
+      var cls = 'cal-cell clickable' + (evs.length ? ' has-event ev-' + type : '') + (isToday ? ' today' : '') + (ui.schedSelected === iso ? ' selected' : '');
+      var dots = evs.length ? '<span class="cal-events-bar">' + evs.map(function (ev) { return '<i class="ev-dot-' + ev.type + '"></i>'; }).join('') + '</span>' : '';
+      html += '<button type="button" class="' + cls + '" data-iso="' + iso + '" aria-label="' + m + '월 ' + d + '일' + (evs.length ? ', ' + esc(evs[0].title) : '') + '">' +
+        '<span class="cal-num">' + d + '</span>' + dots + '</button>';
+    }
+    var cal = $('#schedCalendar');
+    cal.innerHTML = html;
+    $all('.cal-cell[data-iso]', cal).forEach(function (b) {
+      b.addEventListener('click', function () {
+        ui.schedSelected = b.getAttribute('data-iso');
+        renderSchedule();
+      });
+    });
+
+    // 선택 날짜 기본값: 이번 달 일정 첫 날 / 오늘
+    if (!ui.schedSelected || ui.schedSelected.slice(0, 7) !== ui.schedMonth) {
+      var monthEvents = EVENTS.filter(function (ev) { return ev.date.slice(0, 7) === ui.schedMonth; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var todayIso = isoDate(now);
+      ui.schedSelected = monthEvents.some(function (ev) { return ev.date === todayIso; }) ? todayIso : (monthEvents[0] ? monthEvents[0].date : todayIso);
+      // 선택 하이라이트만 갱신
+      $all('.cal-cell[data-iso]', cal).forEach(function (b) {
+        b.classList.toggle('selected', b.getAttribute('data-iso') === ui.schedSelected);
+      });
+    }
+
+    renderSchedDayDetail();
+    renderSchedList();
+    renderSchedNoticePreview();
+    $('#scheduleMonthView').hidden = ui.schedView !== 'month';
+    $('#scheduleListView').hidden = ui.schedView !== 'list';
+    $all('.seg-toggle button').forEach(function (b) {
+      var on = b.getAttribute('data-view') === ui.schedView;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function eventCardHTML(ev, showDate) {
+    var d = parseISO(ev.date);
+    return '<article class="event-card">' +
+      '<div class="ev-date ' + ev.type + '"><strong>' + d.getDate() + '</strong><small>' + (d.getMonth() + 1) + '월 ' + WEEK[d.getDay()] + '</small></div>' +
+      '<div class="ev-body">' +
+        '<div class="ev-chips"><span class="ev-chip ' + ev.type + '">' + EV_TYPE_LABEL[ev.type] + '</span><span class="ev-chip dday">' + dday(ev.date) + '</span></div>' +
+        '<h3 class="ev-card-title">' + esc(ev.title) + '</h3>' +
+        '<p class="ev-card-meta">' + esc(ev.time) + ' · ' + esc(ev.place) + '</p>' +
+        '<p class="ev-card-desc">' + esc(ev.desc) + '</p>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderSchedDayDetail() {
+    var box = $('#schedDayDetail');
+    if (!ui.schedSelected) { box.innerHTML = ''; return; }
+    var d = parseISO(ui.schedSelected);
+    var evs = eventsOn(ui.schedSelected);
+    var html = '<div class="day-detail-head"><span>' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')</span>' +
+      (sameDay(d, todayDate()) ? '<span class="ev-chip dday">오늘</span>' : '') + '</div>';
+    if (evs.length) {
+      html += evs.map(function (ev) { return eventCardHTML(ev); }).join('');
+    } else {
+      html += '<div class="day-empty">이 날은 도장 일정이 없습니다. 정규 수련은 시간표대로 진행됩니다.</div>';
+    }
+    box.innerHTML = html;
+  }
+
+  function renderSchedList() {
+    var box = $('#scheduleListView');
+    var sorted = EVENTS.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    box.innerHTML = '<div class="album-list">' + sorted.map(function (ev) { return eventCardHTML(ev); }).join('') + '</div>';
+  }
+
+  function renderSchedNoticePreview() {
+    var box = $('#schedNoticePreview');
+    box.innerHTML = NOTICES.slice(0, 2).map(noticeItemHTML).join('');
+    bindNoticeAccordions(box);
+  }
+
+  /* =============== 공지사항 =============== */
+  function noticeItemHTML(n, i) {
+    return '<div class="notice-item" data-id="' + n.id + '">' +
+      '<button type="button" class="notice-q" aria-expanded="false">' +
+        '<span class="n-tag ' + n.tag + '">' + n.tag + '</span>' +
+        '<strong>' + esc(n.title) + '</strong>' +
+        '<time>' + n.date.slice(5).replace('-', '.') + '</time>' +
+        '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>' +
+      '</button>' +
+      '<div class="notice-a">' + n.body.map(function (p) { return '<p>' + p + '</p>'; }).join('') + '</div>' +
+    '</div>';
+  }
+  function bindNoticeAccordions(root) {
+    $all('.notice-item', root).forEach(function (item) {
+      var q = $('.notice-q', item);
+      q.addEventListener('click', function () {
+        var open = item.classList.toggle('open');
+        q.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    });
+  }
+  function renderNotices(openId) {
+    var box = $('#noticeList');
+    box.innerHTML = NOTICES.map(noticeItemHTML).join('');
+    bindNoticeAccordions(box);
+    if (openId) {
+      var target = $('.notice-item[data-id="' + openId + '"]', box);
+      if (target) {
+        target.classList.add('open');
+        $('.notice-q', target).setAttribute('aria-expanded', 'true');
+        setTimeout(function () { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+      }
+    }
+  }
+
+  /* =============== 수련앨범 =============== */
+  function allAlbum() {
+    var custom = state.customAlbum || [];
+    return custom.concat(BASE_ALBUM).sort(function (a, b) {
+      if (a.date === b.date) return (b.createdAt || 0) - (a.createdAt || 0);
+      return a.date < b.date ? 1 : -1;
+    });
+  }
+  function renderAlbum() {
+    var items = allAlbum();
+    var chips = $('#albumClassChips');
+    chips.innerHTML = CLASS_FILTERS.map(function (f) {
+      var n = f.key === 'all' ? items.length : items.filter(function (it) { return it.cls === f.key; }).length;
+      return '<button type="button" class="chip' + (ui.albumCls === f.key ? ' on' : '') + '" role="tab" aria-selected="' + (ui.albumCls === f.key) + '" data-cls="' + f.key + '">' + f.label + '<span class="cnt">' + n + '</span></button>';
+    }).join('');
+    $all('.chip', chips).forEach(function (c) {
+      c.addEventListener('click', function () {
+        ui.albumCls = c.getAttribute('data-cls');
+        renderAlbum();
+      });
+    });
+    $('#albumDateFilter').value = ui.albumDate;
+
+    var filtered = items.filter(function (it) {
+      var okCls = ui.albumCls === 'all' || it.cls === ui.albumCls;
+      var okDate = ui.albumDate === 'all' || it.date.slice(0, 7) === ui.albumDate;
+      return okCls && okDate;
+    });
+    $('#albumCount').textContent = filtered.length + '개';
+
+    var list = $('#albumList');
+    if (!filtered.length) {
+      list.innerHTML = '';
+      $('#albumEmpty').hidden = false;
+      return;
+    }
+    $('#albumEmpty').hidden = true;
+    list.innerHTML = filtered.map(albumCardHTML).join('');
+    $all('.album-card', list).forEach(function (c) {
+      c.addEventListener('click', function () {
+        openAlbumModal(c.getAttribute('data-id'));
+      });
+    });
+  }
+
+  function albumCardHTML(it) {
+    var isVideo = it.type === 'video';
+    return '<button type="button" class="album-card" data-id="' + it.id + '">' +
+      '<div class="album-thumb">' +
+        thumbInner(it) +
+        '<div class="thumb-shade"></div>' +
+        '<span class="tg tg-type ' + it.type + '">' + (isVideo ? '▶ 영상' : '사진') + '</span>' +
+        '<span class="tg tg-class">' + CLASS_LABEL[it.cls] + '</span>' +
+        '<span class="tg tg-date">' + dateDot(it.date) + '</span>' +
+        (isVideo ? '<span class="play-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></span><span class="duration">' + esc(it.duration || '0:20') + '</span>' : '') +
+      '</div>' +
+      '<div class="album-body">' +
+        '<div class="album-title-row">' +
+          '<h3 class="album-title">' + esc(it.title) + '</h3>' +
+        '</div>' +
+        '<div class="coach-note">' +
+          '<span class="coach-avatar">師</span>' +
+          '<div><small>사범님 코멘트</small><p>' + esc(it.comment) + '</p></div>' +
+        '</div>' +
+      '</div>' +
+    '</button>';
+  }
+
+  /* ----- 앨범 모달 ----- */
+  var modalTimer = null;
+  function openAlbumModal(id) {
+    var it = allAlbum().filter(function (x) { return x.id === id; })[0];
+    if (!it) return;
+    ui.modalItem = it;
+    ui.modalPlaying = false;
+    var media = $('#modalMedia');
+    var isVideo = it.type === 'video';
+    media.className = 'modal-media' + (isVideo ? ' is-video' : '');
+    var thumbs = thumbInner(it);
+    // modalMedia는 aspect 16/10 이므로 viewBox 보정은 CSS object-fit 으로 처리
+    var html = thumbs + '<div class="thumb-shade"></div>';
+    if (isVideo) {
+      html += '<button type="button" class="play-btn" id="modalPlayBtn" aria-label="영상 재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>' +
+        '<span class="p-state">시연 영상 재생 중 · 실제 영상 파일 대신 미리보기입니다</span>' +
+        '<div class="player-ui">' +
+          '<button type="button" class="p-btn" id="modalPlayerBtn" aria-label="재생/일시정지"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>' +
+          '<span class="p-track"><span class="p-fill" id="modalFill"></span></span>' +
+          '<span class="p-time" id="modalTime">0:00 / ' + esc(it.duration || '0:20') + '</span>' +
+        '</div>';
+    }
+    media.innerHTML = html;
+
+    $('#modalMeta').innerHTML =
+      '<span class="ev-chip ' + (isVideo ? 'contest' : 'exam') + '">' + (isVideo ? '영상' : '사진') + '</span>' +
+      '<span class="ev-chip event">' + CLASS_LABEL[it.cls] + '</span>' +
+      (it.kid && KIDS[it.kid] ? '<span class="ev-chip exam ev-chip-kid">' + badgeHTML(it.kid, 'is-xs') + KIDS[it.kid].name + '</span>' : '') +
+      '<time>' + dateShort(it.date) + '</time>';
+    $('#modalTitle').textContent = it.title;
+    $('#modalComment').textContent = it.comment;
+
+    $('#albumModal').hidden = false;
+    document.body.style.overflow = 'hidden';
+
+    if (isVideo) {
+      $('#modalPlayBtn').addEventListener('click', function () { playModal(); });
+      $('#modalPlayerBtn').addEventListener('click', function () { toggleModalPlay(); });
+    }
+  }
+
+  function parseDur(s) {
+    var p = String(s || '0:20').split(':').map(Number);
+    return (p[0] || 0) * 60 + (p[1] || 0);
+  }
+  var playState = { elapsed: 0, total: 20, playing: false, started: 0 };
+  function fmtSec(sec) { sec = Math.max(0, Math.floor(sec)); return Math.floor(sec / 60) + ':' + pad(sec % 60); }
+  function playModal() {
+    var it = ui.modalItem;
+    if (!it || it.type !== 'video') return;
+    var media = $('#modalMedia');
+    if (ui.modalPlaying) return;
+    ui.modalPlaying = true;
+    playState.total = parseDur(it.duration);
+    playState.started = Date.now() - playState.elapsed * 1000;
+    media.classList.add('playing');
+    $('#modalPlayerBtn').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
+    clearInterval(modalTimer);
+    modalTimer = setInterval(function () {
+      var el = (Date.now() - playState.started) / 1000;
+      var ratio = Math.min(1, el / Math.max(playState.total, 1));
+      // CSS 애니메이션(8초)과 시간 표시를 함께 진행
+      playState.elapsed = Math.min(playState.total, (el / 8) * playState.total);
+      $('#modalTime').textContent = fmtSec(playState.elapsed) + ' / ' + fmtSec(playState.total);
+      if (el >= 8) {
+        clearInterval(modalTimer);
+        ui.modalPlaying = false;
+        media.classList.remove('playing');
+        playState.elapsed = 0;
+        $('#modalTime').textContent = '0:00 / ' + fmtSec(playState.total);
+        $('#modalPlayerBtn').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+      }
+    }, 120);
+  }
+  function toggleModalPlay() {
+    var media = $('#modalMedia');
+    if (ui.modalPlaying) {
+      ui.modalPlaying = false;
+      clearInterval(modalTimer);
+      media.classList.remove('playing');
+      playState.elapsed = (Date.now() - playState.started) / 8000 * playState.total;
+      $('#modalPlayerBtn').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+    } else {
+      playModal();
+    }
+  }
+  function closeAlbumModal() {
+    $('#albumModal').hidden = true;
+    document.body.style.overflow = '';
+    clearInterval(modalTimer);
+    ui.modalPlaying = false;
+    mediaReset();
+  }
+  function mediaReset() { $('#modalMedia').innerHTML = ''; }
+
+  /* =============== 미션·장비: 출석 통계 · 아이콘 · 캐릭터 · 화면 =============== */
+  function attendanceStats(kidId) {
+    var kid = KIDS[kidId];
+    var att = state.attendance[kidId];
+    var now = todayDate();
+    var y = now.getFullYear(), m = now.getMonth() + 1;
+    var days = new Date(y, m, 0).getDate();
+    var presentDays = [];
+    for (var d = 1; d <= days; d++) {
+      var dt = new Date(y, m - 1, d);
+      var dow = dt.getDay();
+      var holiday = (m === 12 && d === 25);
+      if (dow === 0 || holiday) continue;
+      var isToday = sameDay(dt, now);
+      var isPast = dt < now;
+      var present = false;
+      if (isToday) present = att.status !== 'none';
+      else if (isPast) present = kid.absences.indexOf(d) < 0;
+      if (present) presentDays.push(d);
+    }
+    var monthPresent = presentDays.length;
+    // 이번 주 월~토 6일 중 출석
+    var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    var weekPresent = 0;
+    for (var i = 0; i < 6; i++) {
+      var wd = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      if (wd > now) continue;
+      if (wd.getMonth() + 1 === m && wd.getFullYear() === y && presentDays.indexOf(wd.getDate()) >= 0) weekPresent++;
+    }
+    // 연속 등원 (수련일 기준)
+    var streak = 0;
+    for (var k = 0; k < 62; k++) {
+      var cd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - k);
+      var cdow = cd.getDay();
+      var chol = cd.getMonth() + 1 === 12 && cd.getDate() === 25;
+      if (cdow === 0 || chol) continue;
+      var pres;
+      if (sameDay(cd, now)) pres = att.status !== 'none';
+      else if (cd.getMonth() + 1 === m && cd.getFullYear() === y) pres = kid.absences.indexOf(cd.getDate()) < 0;
+      else pres = true;
+      if (sameDay(cd, now)) {
+        if (!pres) continue;
+        streak++;
+      } else if (pres) streak++;
+      else break;
+    }
+    var rows = missionRows({ weekPresent: weekPresent, monthPresent: monthPresent, streak: streak });
+    var done = 0;
+    rows.forEach(function (r) { if (r.cur >= r.goal) done++; });
+    return { monthPresent: monthPresent, weekPresent: weekPresent, streak: streak, missionsDone: done };
+  }
+
+  function missionRows(st) {
+    return [
+      { key: 'week', icon: 'week', title: '이번 주 개근 챌린지', desc: '이번 주 월~토 수련 6일 모두 출석', reward: 2, cur: st.weekPresent, goal: 6, unit: '일' },
+      { key: 'month', icon: 'month', title: '이번 달 15회 출석', desc: '이번 달 출석 15회 달성', reward: 3, cur: st.monthPresent, goal: 15, unit: '회' },
+      { key: 'streak', icon: 'streak', title: '연속 5일 등원', desc: '수련일 기준 5일 연속 등원', reward: 2, cur: st.streak, goal: 5, unit: '일' }
+    ];
+  }
+
+  function missionIcon(kind) {
+    if (kind === 'week') return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="m9 15 2.2 2.2 4-4.4"/></svg>';
+    if (kind === 'month') return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.3 2.5 2.5 5-5.2"/></svg>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c1 3-2.5 4.4-2.5 8a2.9 2.9 0 0 0 5.8 0c0-1.3-.5-2.3-1.2-3.1 2 1 4.4 3.4 4.4 6.6a6.5 6.5 0 0 1-13 0c0-4.2 3.7-7.3 6.5-11.5Z"/></svg>';
+  }
+
+  var GEAR_IMG = {
+    top: 'assets/gear-1-top.png',
+    hakama: 'assets/gear-2-hakama.png',
+    shinai: 'assets/gear-3-shinai.png',
+    gasang: 'assets/gear-4-tare.png',
+    gap: 'assets/gear-5-do.png',
+    tenugui: 'assets/gear-6-tenugui.png',
+    koteL: 'assets/gear-7-kote-left.png',
+    koteR: 'assets/gear-8-kote-right.png',
+    men: 'assets/gear-9-men.png'
+  };
+
+  function gearIconSVG(id) {
+    var it = gearById(id);
+    var label = it ? it.name : id;
+    var srcImg = GEAR_IMG[id] || '';
+    return '<img class="gear-img" src="' + srcImg + '" alt="' + esc(label) + ' 실물 장비 이미지" width="96" height="96" loading="eager" decoding="async">';
+  }
+
+  function avatarSVG(kidId) {
+    var eq = state.gear[kidId].equipped;
+    var hair = '#1B2A44';
+    var uid = 'ks-' + kidId;
+    function u(n) { return 'url(#' + uid + '-' + n + ')'; }
+    var s = '<svg class="hero-avatar-svg" viewBox="0 0 240 300" role="img" aria-label="' + esc(rankOf(kidId) + ' ' + KIDS[kidId].name + ' 검도 캐릭터') + '">';
+
+    // ===== defs: 그라데이션 · 패턴 =====
+    s += '<defs>';
+    s += '<linearGradient id="' + uid + '-skin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FDE8D4"/><stop offset=".65" stop-color="#F9DBC0"/><stop offset="1" stop-color="#EFC5A2"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-dobok" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E2DDCE"/><stop offset=".2" stop-color="#FFFFFF"/><stop offset=".58" stop-color="#FBF9F3"/><stop offset="1" stop-color="#D9D2C0"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-hakama" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C4F8A"/><stop offset=".42" stop-color="#1B3764"/><stop offset="1" stop-color="#0C1D3D"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-obi" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#173059"/><stop offset=".5" stop-color="#24447A"/><stop offset="1" stop-color="#102545"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-pad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#315A96"/><stop offset=".45" stop-color="#1E3B69"/><stop offset="1" stop-color="#10254A"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-pad2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#274B82"/><stop offset=".55" stop-color="#19335E"/><stop offset="1" stop-color="#0E2244"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-lacquer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#24436F"/><stop offset=".22" stop-color="#10223F"/><stop offset=".6" stop-color="#081425"/><stop offset="1" stop-color="#19325A"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBFDFF"/><stop offset=".45" stop-color="#C8D2DE"/><stop offset=".75" stop-color="#94A2B2"/><stop offset="1" stop-color="#667383"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D63B2E"/><stop offset="1" stop-color="#84150F"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F8E6B4"/><stop offset=".55" stop-color="#D7B166"/><stop offset="1" stop-color="#B18738"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-leather" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8A6244"/><stop offset=".5" stop-color="#5A3D27"/><stop offset="1" stop-color="#332014"/></linearGradient>';
+    s += '<linearGradient id="' + uid + '-bamboo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#A9762E"/><stop offset=".28" stop-color="#EFD08D"/><stop offset=".58" stop-color="#D3A555"/><stop offset="1" stop-color="#936321"/></linearGradient>';
+    s += '<radialGradient id="' + uid + '-glow" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".5"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>';
+    s += '<pattern id="' + uid + '-sashiko" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M2.5 0 L5 2.5 L2.5 5 L0 2.5 Z" fill="none" stroke="#BFB59E" stroke-width=".5" opacity=".55"/><circle cx="2.5" cy="2.5" r=".4" fill="#B4A98F" opacity=".5"/></pattern>';
+    s += '<pattern id="' + uid + '-diamond" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M3.5 0 L7 3.5 L3.5 7 L0 3.5 Z" fill="none" stroke="#7C96BE" stroke-width=".7" opacity=".55"/></pattern>';
+    s += '<pattern id="' + uid + '-quilt" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 1 H4 M0 3 H4" stroke="#6E88AE" stroke-width=".5" opacity=".5"/><path d="M1 0 V4 M3 0 V4" stroke="#08162E" stroke-width="1" opacity=".4"/></pattern>';
+    s += '<pattern id="' + uid + '-tenugui" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 4.5 Q2.25 1.4 4.5 4.5 Q6.75 7.6 9 4.5" fill="none" stroke="#E9EDF5" stroke-width=".55" opacity=".6"/><circle cx="4.5" cy="4.5" r=".55" fill="#E9EDF5" opacity=".55"/></pattern>';
+    s += '</defs>';
+
+    // ===== 바닥 그림자 · 발(죠리) =====
+    s += '<ellipse cx="120" cy="283" rx="72" ry="11" fill="rgba(15,35,66,.13)"/>';
+    s += '<ellipse cx="120" cy="282" rx="44" ry="6" fill="rgba(15,35,66,.15)"/>';
+    s += '<rect x="80" y="261" width="35" height="16" rx="7" fill="#233B5F" stroke="#0D1E3A" stroke-width="1.4"/>';
+    s += '<rect x="125" y="261" width="35" height="16" rx="7" fill="#233B5F" stroke="#0D1E3A" stroke-width="1.4"/>';
+    s += '<path d="M97.5 262 V276 M142.5 262 V276" stroke="#0D1E3A" stroke-width="1.2" opacity=".75"/>';
+    s += '<path d="M83 266 H113 M127 266 H157" stroke="rgba(255,255,255,.2)" stroke-width="1.3" stroke-linecap="round"/>';
+    s += '<path d="M83 276 H112 M128 276 H157" stroke="#08152C" stroke-width="2" stroke-linecap="round"/>';
+
+    // ===== 하의: 하카마 or 기본 수련 바지 =====
+    if (eq.hakama) {
+      s += '<path d="M82 186 H158 L179 271 Q179 274 176 274 H129 Q126 274 125 271 L120 242 L115 271 Q114 274 111 274 H64 Q61 274 61 271 Z" fill="' + u('hakama') + '" stroke="#091731" stroke-width="1.7" stroke-linejoin="round"/>';
+      s += '<path d="M88 190 L72 268 H86 L99 190 Z" fill="#5A86C6" opacity=".22"/>';
+      s += '<path d="M152 190 L170 268 H156 L143 190 Z" fill="#050F24" opacity=".38"/>';
+      var pl = ['M95 191 L73 271', 'M107 191 L90 271', 'M120 192 L120 243', 'M133 191 L150 271', 'M145 191 L167 271'];
+      for (var pi = 0; pi < pl.length; pi++) {
+        s += '<path d="' + pl[pi] + '" stroke="#061327" stroke-width="2.4" fill="none" opacity=".9"/>';
+        s += '<path d="' + pl[pi] + '" transform="translate(2.4 0)" stroke="rgba(130,170,230,.42)" stroke-width="1.1" fill="none"/>';
+      }
+      s += '<path d="M73 271 L90 271 L87 262 Z" fill="#0A1B38" opacity=".45"/>';
+      s += '<path d="M150 271 L167 271 L153 262 Z" fill="#0A1B38" opacity=".45"/>';
+      s += '<path d="M64 268 H112 M128 268 H176" stroke="rgba(201,165,92,.55)" stroke-width="1.3" stroke-dasharray="3 2"/>';
+      s += '<path d="M82 184 H158 V195 H82 Z" fill="' + u('obi') + '" stroke="#0A1934" stroke-width="1.2"/>';
+      s += '<path d="M83 188 H157" stroke="rgba(255,255,255,.14)" stroke-width="1"/>';
+      s += '<rect x="112" y="183" width="17" height="13" rx="3.5" fill="#274C86" stroke="#0A1934" stroke-width="1.2"/>';
+      s += '<path d="M116 196 Q113 208 109 218 M124 196 Q128 208 132 217" stroke="#1B3867" stroke-width="4.2" stroke-linecap="round" fill="none"/>';
+      s += '<path d="M116 196 Q113 208 109 218 M124 196 Q128 208 132 217" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-linecap="round" fill="none"/>';
+    } else {
+      s += '<path d="M88 196 H117 L115 267 H86 Q82 267 82 262 L85 204 Z" fill="' + u('dobok') + '" stroke="#BDB5A2" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M152 196 H123 L125 267 H154 Q158 267 158 262 L155 204 Z" fill="' + u('dobok') + '" stroke="#BDB5A2" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M88 196 H117 L115 267 H86 Q82 267 82 262 L85 204 Z" fill="' + u('sashiko') + '"/>';
+      s += '<path d="M152 196 H123 L125 267 H154 Q158 267 158 262 L155 204 Z" fill="' + u('sashiko') + '"/>';
+      s += '<path d="M102 204 V263 M136 204 V263" stroke="rgba(150,140,118,.5)" stroke-width="1.2"/>';
+      s += '<path d="M86 264 H114 M126 264 H154" stroke="rgba(150,140,118,.55)" stroke-width="1" stroke-dasharray="3 2"/>';
+    }
+
+    // ===== 상의: 흰 사시코 도복 상의 =====
+    s += '<path d="M84 118 Q120 102 156 118 L163 196 Q120 209 77 196 Z" fill="' + u('dobok') + '" stroke="#B8AF9B" stroke-width="1.8" stroke-linejoin="round"/>';
+    s += '<path d="M84 118 Q120 102 156 118 L163 196 Q120 209 77 196 Z" fill="' + u('sashiko') + '"/>';
+    s += '<path d="M144 118 L156 118 L163 196 L149 200 Z" fill="rgba(105,96,78,.16)"/>';
+    s += '<path d="M78 195 Q120 207 162 195 L161 201 Q120 213 79 201 Z" fill="rgba(105,96,78,.18)"/>';
+    s += '<path d="M85 122 Q120 107 155 122" stroke="rgba(145,135,112,.55)" stroke-width="1" stroke-dasharray="2 1.5" fill="none"/>';
+    s += '<path d="M89 133 Q85 160 81 192 M151 133 Q155 160 159 192" stroke="rgba(145,135,112,.42)" stroke-width="1" fill="none"/>';
+    // 겉깃(남색 교차선) + 안깃 테두리
+    s += '<path d="M98 107 L122 158" stroke="#C7BFAC" stroke-width="10.5" stroke-linecap="round" fill="none"/>';
+    s += '<path d="M142 107 L118 158" stroke="#C7BFAC" stroke-width="10.5" stroke-linecap="round" fill="none"/>';
+    s += '<path d="M100 108 L122 156" stroke="#1A3868" stroke-width="7.6" stroke-linecap="round" fill="none"/>';
+    s += '<path d="M140 108 L118 156" stroke="#1A3868" stroke-width="7.6" stroke-linecap="round" fill="none"/>';
+    s += '<path d="M100 108 L122 156" transform="translate(-1.6 0)" stroke="rgba(255,255,255,.22)" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
+    s += '<path d="M140 108 L118 156" transform="translate(-1.6 0)" stroke="rgba(255,255,255,.22)" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
+    s += '<path d="M101.5 110 L121.5 153 M138.5 110 L119.5 153" stroke="rgba(150,180,230,.55)" stroke-width=".8" stroke-dasharray="2.5 1.8" fill="none"/>';
+    // 가슴 매듭 끈
+    s += '<path d="M120 151 C110 143 105 151 111 156 C116 158 119 154 120 151 C121 154 124 158 129 156 C135 151 130 143 120 151 Z" fill="#F4F0E5" stroke="#B7AE99" stroke-width=".9"/>';
+    s += '<path d="M120 152 Q116 164 111 173 M120 152 Q124 165 128 172" stroke="#E9E3D4" stroke-width="2.6" stroke-linecap="round" fill="none"/>';
+    s += '<path d="M120 152 Q116 164 111 173 M120 152 Q124 165 128 172" stroke="#B9AF99" stroke-width="1" stroke-linecap="round" fill="none" opacity=".8"/>';
+    s += '<circle cx="120" cy="151" r="3" fill="#FBF8EF" stroke="#B3AA95" stroke-width=".9"/>';
+
+    // ===== 소매 (도복 상의) =====
+    var slL = 'M93 121 Q70 133 56 168 L47 190 Q52 203 65 199 L78 176 Q88 152 97 134 Z';
+    var slR = 'M147 121 Q170 133 184 168 L193 190 Q188 203 175 199 L162 176 Q152 152 143 134 Z';
+    s += '<path d="' + slL + '" fill="' + u('dobok') + '" stroke="#B8AF9B" stroke-width="1.6" stroke-linejoin="round"/>';
+    s += '<path d="' + slR + '" fill="' + u('dobok') + '" stroke="#B8AF9B" stroke-width="1.6" stroke-linejoin="round"/>';
+    s += '<path d="' + slL + '" fill="' + u('sashiko') + '"/>';
+    s += '<path d="' + slR + '" fill="' + u('sashiko') + '"/>';
+    s += '<path d="M86 132 Q77 148 68 164 M80 146 Q71 164 62 178 M154 132 Q163 148 172 164 M160 146 Q169 164 178 178" stroke="rgba(140,130,108,.5)" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
+    s += '<path d="M61 171 Q70 178 78 177 M179 171 Q170 178 162 177" stroke="rgba(140,130,108,.42)" stroke-width="1.1" fill="none"/>';
+    s += '<path d="M49 190 Q55 201 66 197 M191 190 Q185 201 174 197" stroke="rgba(201,165,92,.5)" stroke-width="1.1" fill="none" stroke-dasharray="3 2"/>';
+
+    // ===== 갑 (가슴 보호대 · 광택 칠흑 셸 + 무네 퀼팅) =====
+    if (eq.gap) {
+      s += '<path d="M98 133 Q94 122 103 115 M142 133 Q146 122 137 115" stroke="#1A2C49" stroke-width="4.6" stroke-linecap="round" fill="none"/>';
+      s += '<path d="M98 133 Q94 122 103 115 M142 133 Q146 122 137 115" stroke="rgba(255,255,255,.14)" stroke-width="1" stroke-linecap="round" fill="none"/>';
+      s += '<path d="M84 136 Q120 124 156 136 L160 184 Q120 197 80 184 Z" fill="' + u('lacquer') + '" stroke="#B8934B" stroke-width="1.9" stroke-linejoin="round"/>';
+      for (var xi = 94; xi <= 148; xi += 9) {
+        s += '<path d="M' + xi + ' 140 Q' + (xi - 2) + ' 164 ' + (xi - 3) + ' 186" stroke="rgba(255,255,255,.09)" stroke-width="1" fill="none"/>';
+      }
+      s += '<path d="M88 143 Q102 136 115 136 L113 158 Q100 160 89 170 Z" fill="#9FC0EC" opacity=".2"/>';
+      s += '<path d="M93 147 Q103 142 110 143" stroke="rgba(255,255,255,.55)" stroke-width="3.2" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M91 164 Q96 160 101 159" stroke="rgba(255,255,255,.28)" stroke-width="2" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M88 135 Q120 124 152 135 L152 151 Q120 143 88 151 Z" fill="' + u('pad') + '" stroke="#0B1B36" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M88 135 Q120 124 152 135 L152 151 Q120 143 88 151 Z" fill="' + u('diamond') + '"/>';
+      s += '<path d="M92 138 Q120 129 148 138 L148 146 Q120 140 92 146 Z" fill="none" stroke="rgba(201,165,92,.6)" stroke-width=".8" stroke-dasharray="2 1.5"/>';
+      s += '<circle cx="94" cy="134" r="3.1" fill="#1A2C49" stroke="#0A1528" stroke-width=".8"/>';
+      s += '<circle cx="146" cy="134" r="3.1" fill="#1A2C49" stroke="#0A1528" stroke-width=".8"/>';
+      s += '<path d="M94 134 L101 131 M146 134 L139 131" stroke="#27406A" stroke-width="2.2" stroke-linecap="round"/>';
+      s += '<path d="M82 154 Q77 160 82 166 M158 154 Q163 160 158 166" stroke="#22385E" stroke-width="3" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M80 184 Q120 197 160 184" stroke="rgba(201,165,92,.7)" stroke-width="1.2" fill="none"/>';
+      s += '<path d="M84 178 Q120 190 156 178" stroke="rgba(255,255,255,.14)" stroke-width="1" fill="none"/>';
+    }
+
+    // ===== 갑상 (5단 허리 보호대 · 가운데 珍 명패) =====
+    if (eq.gasang) {
+      s += '<path d="M77 178 Q65 182 67 198 Q68 206 64 211 M163 178 Q175 182 173 198 Q172 206 176 211" stroke="#1B365F" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M77 178 Q65 182 67 198 Q68 206 64 211 M163 178 Q175 182 173 198 Q172 206 176 211" stroke="rgba(255,255,255,.14)" stroke-width=".9" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M74 176 Q120 169 166 176 L167 193 Q120 187 73 193 Z" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M76 182 Q120 176 164 182 M75 188 Q120 182 165 188" stroke="rgba(255,255,255,.14)" stroke-width="1" fill="none"/>';
+      s += '<path d="M76 180 Q120 174 164 180" stroke="rgba(201,165,92,.4)" stroke-width=".8" fill="none" stroke-dasharray="3 2"/>';
+      var flaps = [
+        { x: 68, w: 17, b: 226 },
+        { x: 154, w: 17, b: 226 },
+        { x: 84, w: 20, b: 235 },
+        { x: 136, w: 20, b: 235 },
+        { x: 104, w: 32, b: 243 }
+      ];
+      for (var fi = 0; fi < flaps.length; fi++) {
+        var fl = flaps[fi];
+        var d = 'M' + fl.x + ' 190 H' + (fl.x + fl.w) + ' V' + (fl.b - 4) + ' Q' + (fl.x + fl.w) + ' ' + fl.b + ' ' + (fl.x + fl.w - 4) + ' ' + fl.b + ' H' + (fl.x + 4) + ' Q' + fl.x + ' ' + fl.b + ' ' + fl.x + ' ' + (fl.b - 4) + ' Z';
+        s += '<path d="' + d + '" fill="' + u('pad2') + '" stroke="#08162E" stroke-width="1.4" stroke-linejoin="round"/>';
+        s += '<path d="' + d + '" fill="' + u('quilt') + '"/>';
+        for (var qy = 197; qy < fl.b - 3; qy += 6) {
+          s += '<path d="M' + (fl.x + 2) + ' ' + qy + ' H' + (fl.x + fl.w - 2) + '" stroke="rgba(190,206,232,.22)" stroke-width=".8"/>';
+        }
+        s += '<path d="M' + (fl.x + 3) + ' 194 V' + (fl.b - 5) + ' M' + (fl.x + fl.w - 3) + ' 194 V' + (fl.b - 5) + '" stroke="rgba(201,165,92,.32)" stroke-width=".7" stroke-dasharray="2 1.6"/>';
+      }
+      s += '<rect x="109" y="199" width="22" height="27" rx="4" fill="#F6EEDB" stroke="#C9A55C" stroke-width="1.6"/>';
+      s += '<rect x="111.2" y="201.2" width="17.6" height="22.6" rx="2.4" fill="none" stroke="rgba(201,165,92,.55)" stroke-width="1"/>';
+      s += '<text x="120" y="219" text-anchor="middle" font-family="\'Noto Serif KR\',serif" font-size="16" font-weight="900" fill="#0F2342">珍</text>';
+    }
+
+    // ===== 죽도 손잡이 (손보다 먼저) =====
+    if (eq.shinai) {
+      s += '<path d="M171 223 L183 190" stroke="#9F957E" stroke-width="11.6" stroke-linecap="round"/>';
+      s += '<path d="M171 223 L183 190" stroke="#F3EEE2" stroke-width="9" stroke-linecap="round"/>';
+      s += '<path d="M167.5 218.5 L177 215 M169 212 L178.5 208.5 M170.8 205.5 L180.3 202 M172.3 199 L181.8 195.5 M173.8 193 L183.3 189.5" stroke="#C8B793" stroke-width="1"/>';
+      s += '<path d="M168 219.5 L176 222.5 M170 213 L178 216 M171.8 206.5 L179.8 209.5 M173.4 200 L181.4 203 M175 193.5 L183 196.5" stroke="#D4C4A0" stroke-width=".9"/>';
+      s += '<circle cx="170.6" cy="223.6" r="5.6" fill="#E9E2D2" stroke="#9F957E" stroke-width="1.1"/>';
+    }
+
+    // ===== 손 =====
+    s += '<circle cx="56" cy="194" r="10.2" fill="' + u('skin') + '" stroke="#D8AE8A" stroke-width="1.2"/>';
+    s += '<circle cx="184" cy="194" r="10.2" fill="' + u('skin') + '" stroke="#D8AE8A" stroke-width="1.2"/>';
+
+    // ===== 호완 (좌/우) — 엄지·사지 분리 + 사슴가죽 손바닥 + 퀼팅 손목 보호대 =====
+    function koteMarkup() {
+      return '<path d="M67 156 Q61 172 57 188" stroke="#0B1B36" stroke-width="27.5" stroke-linecap="round" fill="none"/>' +
+        '<path d="M67 156 Q61 172 57 188" stroke="' + u('pad') + '" stroke-width="24" stroke-linecap="round" fill="none"/>' +
+        '<path d="M55 164 L75 168 M54 170 L73 174 M53 176 L72 180 M52 182 L71 186" stroke="rgba(190,208,235,.35)" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<path d="M55 166.5 L72 170.5 M54 172.5 L71 176.5 M53 178.5 L70 182.5 M52 184.5 L69 188.5" stroke="rgba(5,14,30,.6)" stroke-width="1.2" stroke-linecap="round"/>' +
+        '<path d="M46 187 Q57 181 68 187" stroke="#D8C69C" stroke-width="1.6" fill="none"/>' +
+        '<path d="M47 188 Q57 183 67 188" stroke="rgba(60,40,10,.5)" stroke-width=".7" fill="none"/>' +
+        '<ellipse cx="57" cy="194" rx="15" ry="13.5" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.5"/>' +
+        '<path d="M50 193 Q58 186 66 193 Q64 204 56 205 Q49 202 50 193 Z" fill="' + u('leather') + '" stroke="#2A1B0F" stroke-width=".9"/>' +
+        '<path d="M53 195 Q58 191 63 195 M54 199.5 Q58 196.5 62 199.5" stroke="rgba(255,255,255,.18)" stroke-width=".8" fill="none"/>' +
+        '<rect x="44.5" y="198" width="10" height="14" rx="5" transform="rotate(-18 49.5 205)" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.2"/>' +
+        '<path d="M47 203 L52 204 M48 208 L53 209" stroke="rgba(201,165,92,.4)" stroke-width=".7"/>' +
+        '<ellipse cx="68" cy="186" rx="6" ry="9" transform="rotate(28 68 186)" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.2"/>' +
+        '<ellipse cx="67" cy="188" rx="3" ry="5" transform="rotate(28 67 188)" fill="' + u('leather') + '" opacity=".75"/>' +
+        '<path d="M49 188 Q57 183 65 188 M48 194 Q57 190 66 194 M49 200 Q57 197 65 200" stroke="rgba(201,165,92,.55)" stroke-width="1.1" fill="none" stroke-dasharray="2 1.2"/>' +
+        '<path d="M61 194 Q63 189 68 187" stroke="rgba(255,255,255,.22)" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
+    }
+    if (eq.koteR) s += '<g>' + koteMarkup() + '</g>';
+    if (eq.koteL) s += '<g transform="translate(240 0) scale(-1 1)">' + koteMarkup() + '</g>';
+
+    // ===== 죽도 코등이 · 칼날 =====
+    if (eq.shinai) {
+      s += '<ellipse cx="185.8" cy="181" rx="11" ry="4.2" transform="rotate(16 185.8 181)" fill="#14161B" stroke="#404A59" stroke-width="1.2"/>';
+      s += '<ellipse cx="185.8" cy="179.6" rx="7.4" ry="2.3" transform="rotate(16 185.8 179.6)" fill="none" stroke="rgba(255,255,255,.22)" stroke-width=".8"/>';
+      s += '<path d="M186 178 L213 89" stroke="#8B5C1F" stroke-width="9.6" stroke-linecap="round"/>';
+      s += '<path d="M186 178 L213 89" stroke="' + u('bamboo') + '" stroke-width="7.6" stroke-linecap="round"/>';
+      s += '<path d="M186 178 L213 89" transform="translate(-1.9 0)" stroke="rgba(96,58,12,.55)" stroke-width=".9"/>';
+      s += '<path d="M186 178 L213 89" transform="translate(1.9 0)" stroke="rgba(96,58,12,.55)" stroke-width="1.1"/>';
+      s += '<path d="M186 178 L213 89" transform="translate(-1 0)" stroke="rgba(255,244,210,.5)" stroke-width="1"/>';
+      s += '<path d="M186 178 L213 89" transform="translate(.7 0)" stroke="rgba(255,244,210,.4)" stroke-width=".7"/>';
+      s += '<path d="M188.5 154.5 L197.1 157.1 M195.2 132.2 L203.8 134.8 M202 110 L210.6 112.6" stroke="rgba(120,76,24,.8)" stroke-width="1.5" stroke-linecap="round"/>';
+      s += '<path d="M188.7 156 L197.3 158.6 M195.4 133.6 L204 136.2 M202.2 111.4 L210.8 114" stroke="rgba(255,240,200,.4)" stroke-width=".8" stroke-linecap="round"/>';
+      s += '<path d="M183.9 167.7 L193.5 170.6" stroke="#C2B8A2" stroke-width="5.2" stroke-linecap="round"/>';
+      s += '<path d="M184.4 167.8 L193 170.4" stroke="#F4EFE3" stroke-width="3.8" stroke-linecap="round"/>';
+      s += '<path d="M192.1 139 L202.5 142.2" stroke="#C2B8A2" stroke-width="5.4" stroke-linecap="round"/>';
+      s += '<path d="M192.7 139.1 L201.9 141.9" stroke="#F4EFE3" stroke-width="4" stroke-linecap="round"/>';
+      s += '<circle cx="197.3" cy="140.6" r="2.2" fill="#E7E0D0" stroke="#A79C84" stroke-width="1.2"/>';
+      s += '<path d="M205.5 100.4 L213 89" stroke="#A89E88" stroke-width="10.2" stroke-linecap="round"/>';
+      s += '<path d="M205.5 100.4 L213 89" stroke="#F6F2E8" stroke-width="8.2" stroke-linecap="round"/>';
+      s += '<path d="M206 98 L212.4 88.4" stroke="rgba(160,150,128,.6)" stroke-width="1.1" stroke-dasharray="1.6 1.4"/>';
+      s += '<path d="M188 175 L211 100" stroke="rgba(255,255,255,.28)" stroke-width="1.2" stroke-linecap="round"/>';
+    }
+
+    // ===== 귀 · 얼굴 =====
+    s += '<circle cx="84" cy="94" r="7.2" fill="' + u('skin') + '" stroke="#DDB390" stroke-width="1.1"/>';
+    s += '<circle cx="156" cy="94" r="7.2" fill="' + u('skin') + '" stroke="#DDB390" stroke-width="1.1"/>';
+    s += '<path d="M85 92 Q88 95 86 99 M155 92 Q152 95 154 99" stroke="#E0B592" stroke-width="1.1" fill="none" stroke-linecap="round"/>';
+    s += '<ellipse cx="120" cy="88" rx="36" ry="37" fill="' + u('skin') + '" stroke="#DDB390" stroke-width="1.4"/>';
+    s += '<path d="M146 62 Q156 80 150 102 Q146 112 136 118 Q150 104 149 84 Z" fill="rgba(190,120,80,.12)"/>';
+    s += '<ellipse cx="120" cy="78" rx="24" ry="15" fill="' + u('glow') + '"/>';
+
+    if (!eq.men) {
+      s += '<path d="M84 86 Q80 44 120 41 Q160 44 156 86 Q147 62 133 59 Q124 71 112 63 Q98 68 84 86 Z" fill="' + hair + '"/>';
+      s += '<path d="M95 63 Q108 50 128 49" stroke="rgba(255,255,255,.16)" stroke-width="2.4" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M130 52 Q140 56 146 66" stroke="rgba(255,255,255,.1)" stroke-width="1.8" fill="none" stroke-linecap="round"/>';
+      if (kidId === 'doeun') {
+        s += '<path d="M85 82 Q72 95 77 118 Q86 119 89 101 Z" fill="' + hair + '"/>';
+        s += '<path d="M155 82 Q168 95 163 118 Q154 119 151 101 Z" fill="' + hair + '"/>';
+        s += '<path d="M78 104 Q76 110 79 115 M162 104 Q164 110 161 115" stroke="rgba(255,255,255,.12)" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
+        s += '<circle cx="146" cy="60" r="4.4" fill="' + u('gold') + '" stroke="#A97F2E" stroke-width=".8"/>';
+        s += '<circle cx="144.8" cy="58.8" r="1.2" fill="rgba(255,255,255,.6)"/>';
+      }
+      s += '<path d="M99 85.5 Q106 82 113 85.5 M127 85.5 Q134 82 141 85.5" stroke="#1B2A44" stroke-width="2.1" fill="none" stroke-linecap="round"/>';
+      s += '<ellipse cx="106" cy="95.5" rx="3.9" ry="5.1" fill="#1B2A44"/><ellipse cx="134" cy="95.5" rx="3.9" ry="5.1" fill="#1B2A44"/>';
+      s += '<circle cx="107.4" cy="93.6" r="1.5" fill="#fff"/><circle cx="135.4" cy="93.6" r="1.5" fill="#fff"/>';
+      s += '<circle cx="104.8" cy="97.6" r=".8" fill="rgba(255,255,255,.55)"/><circle cx="132.8" cy="97.6" r=".8" fill="rgba(255,255,255,.55)"/>';
+      s += '<ellipse cx="96" cy="106" rx="6.2" ry="3.5" fill="#F2A29B" opacity=".5"/><ellipse cx="144" cy="106" rx="6.2" ry="3.5" fill="#F2A29B" opacity=".5"/>';
+      s += '<path d="M118.5 106.5 Q120 108.5 121.5 106.5" stroke="#D9A17E" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M112 111 Q120 119 128 111" stroke="#B05C4E" stroke-width="2.7" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M116 113.5 Q120 116 124 113.5" stroke="rgba(255,255,255,.4)" stroke-width="1.2" fill="none" stroke-linecap="round"/>';
+    }
+
+    // ===== 면수건 (호면 미착용 시) — 남색 바탕 + 전통 흰 무늬 + 이마 매듭 =====
+    if (eq.tenugui && !eq.men) {
+      s += '<path d="M82 72 Q120 53 158 72 L157 86 Q120 67 83 86 Z" fill="#1E3B6C" stroke="#0D2040" stroke-width="1.4" stroke-linejoin="round"/>';
+      s += '<path d="M82 72 Q120 53 158 72 L157 86 Q120 67 83 86 Z" fill="' + u('tenugui') + '"/>';
+      s += '<path d="M84 76 Q120 59 156 76 M83 82 Q120 64 157 82" stroke="rgba(255,255,255,.16)" stroke-width="1" fill="none"/>';
+      s += '<path d="M83 86 Q120 67 157 86" stroke="rgba(201,165,92,.5)" stroke-width=".9" fill="none" stroke-dasharray="3 2"/>';
+      s += '<path d="M157 74 Q169 70 175 80 Q168 87 158 82 Z" fill="#1E3B6C" stroke="#0D2040" stroke-width="1.2" stroke-linejoin="round"/>';
+      s += '<path d="M157 78 Q169 84 167 99 Q158 95 154 86 Z" fill="#1B3664" stroke="#0D2040" stroke-width="1.2" stroke-linejoin="round"/>';
+      s += '<path d="M160 75 Q168 74 172 79 M159 82 Q165 87 166 94" stroke="rgba(233,237,245,.5)" stroke-width="1.1" fill="none"/>';
+      s += '<circle cx="157" cy="77.5" r="5.2" fill="#26477C" stroke="#0D2040" stroke-width="1.2"/>';
+      s += '<circle cx="157" cy="77.5" r="2.2" fill="' + u('gold') + '" opacity=".85"/>';
+    }
+
+    // ===== 호면 (금속 면금 · 붉은 안쪽 테두리 · 멘다레 珍·聖 금자수) =====
+    if (eq.men) {
+      s += '<path d="M88 70 Q62 65 49 89 Q47 97 58 101 Q75 105 91 96 Z" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M88 70 Q62 65 49 89 Q47 97 58 101 Q75 105 91 96 Z" fill="' + u('diamond') + '"/>';
+      s += '<path d="M86 74 Q65 71 54 90 M87 79 Q70 77 58 92 M88 85 Q74 84 64 95 M89 91 Q79 91 72 99" stroke="rgba(190,208,235,.3)" stroke-width="1" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M86 73 Q63 69 52 89 Q51 96 59 99 Q75 102 89 94" fill="none" stroke="rgba(201,165,92,.55)" stroke-width=".9" stroke-dasharray="2.4 1.8"/>';
+      s += '<text x="68" y="91" text-anchor="middle" font-family="\'Noto Serif KR\',serif" font-size="15" font-weight="900" fill="' + u('gold') + '" stroke="#7A5A1E" stroke-width=".4">珍</text>';
+      s += '<path d="M152 70 Q178 65 191 89 Q193 97 182 101 Q165 105 149 96 Z" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M152 70 Q178 65 191 89 Q193 97 182 101 Q165 105 149 96 Z" fill="' + u('diamond') + '"/>';
+      s += '<path d="M154 74 Q175 71 186 90 M153 79 Q170 77 182 92 M152 85 Q166 84 176 95 M151 91 Q161 91 168 99" stroke="rgba(190,208,235,.3)" stroke-width="1" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M154 73 Q177 69 188 89 Q189 96 181 99 Q165 102 151 94" fill="none" stroke="rgba(201,165,92,.55)" stroke-width=".9" stroke-dasharray="2.4 1.8"/>';
+      s += '<text x="172" y="91" text-anchor="middle" font-family="\'Noto Serif KR\',serif" font-size="15" font-weight="900" fill="' + u('gold') + '" stroke="#7A5A1E" stroke-width=".4">聖</text>';
+      s += '<path d="M80 72 Q78 34 120 31 Q162 34 160 72 Q120 84 80 72 Z" fill="' + u('pad') + '" stroke="#0A1934" stroke-width="1.5"/>';
+      s += '<path d="M80 72 Q78 34 120 31 Q162 34 160 72 Q120 84 80 72 Z" fill="' + u('quilt') + '"/>';
+      s += '<path d="M96 48 Q108 37 126 36" stroke="rgba(255,255,255,.3)" stroke-width="3.4" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M88 62 Q104 53 120 52 Q140 54 152 62" stroke="rgba(190,208,235,.25)" stroke-width="1" fill="none"/>';
+      s += '<path d="M84 69 Q120 56 156 69" stroke="#A17C3C" stroke-width="6" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M84 69 Q120 56 156 69" stroke="#D8B778" stroke-width="4" fill="none" stroke-linecap="round"/>';
+      s += '<path d="M88 67.5 Q120 56 152 67.5" stroke="rgba(255,255,255,.35)" stroke-width="1" fill="none"/>';
+      for (var rv = 0; rv < 5; rv++) {
+        var rx = 92 + rv * 14;
+        s += '<circle cx="' + rx + '" cy="64.3" r="1.1" fill="#6B5320"/>';
+      }
+      s += '<path d="M88 61 Q120 54 152 61 L152 103 Q120 114 88 103 Z" fill="#0C1729" stroke="' + u('steel') + '" stroke-width="5.4" stroke-linejoin="round"/>';
+      s += '<path d="M91 64 Q120 58 149 64 L149 100 Q120 110 91 100 Z" fill="none" stroke="' + u('red') + '" stroke-width="2.6" stroke-linejoin="round"/>';
+      s += '<path d="M92 65 Q120 60 148 65 L148 99 Q120 108 92 99 Z" fill="#0A1424"/>';
+      var hy = [68, 74.5, 81, 87.5, 94, 100];
+      for (var hi = 0; hi < hy.length; hi++) {
+        s += '<path d="M92 ' + hy[hi] + ' Q120 ' + (hy[hi] - 5) + ' 148 ' + hy[hi] + '" stroke="' + u('steel') + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>';
+      }
+      var vx = [99, 108, 120, 132, 141];
+      for (var vi = 0; vi < vx.length; vi++) {
+        var wv = vx[vi] === 120 ? 3.2 : 2.4;
+        s += '<path d="M' + vx[vi] + ' 62 Q' + (vx[vi] - 1) + ' 86 ' + vx[vi] + ' 104" stroke="' + u('steel') + '" stroke-width="' + wv + '" fill="none" stroke-linecap="round"/>';
+      }
+      s += '<path d="M95 69 Q120 64 145 69" stroke="rgba(255,255,255,.5)" stroke-width="1" fill="none"/>';
+      s += '<path d="M93 104 Q120 114 147 104 L143 124 Q120 138 97 124 Z" fill="' + u('pad2') + '" stroke="#0A1934" stroke-width="1.5" stroke-linejoin="round"/>';
+      s += '<path d="M95 110 Q120 119 145 110 M96 116 Q120 125 144 116 M98 122 Q120 130 142 122" stroke="rgba(190,208,235,.32)" stroke-width="1.2" fill="none"/>';
+      s += '<path d="M120 108 V134" stroke="rgba(8,20,40,.6)" stroke-width="1.1"/>';
+      s += '<path d="M106 108 V131 M134 108 V131" stroke="rgba(201,165,92,.35)" stroke-width=".8" stroke-dasharray="2 1.5"/>';
+      s += '<path d="M100 129 Q120 140 140 129" stroke="rgba(201,165,92,.5)" stroke-width=".9" fill="none" stroke-dasharray="2.5 1.8"/>';
+      if (eq.tenugui) {
+        s += '<path d="M92 60 Q120 50 148 60 L148 64 Q120 55 92 64 Z" fill="#1E3B6C" stroke="#0D2040" stroke-width=".8"/>';
+        s += '<path d="M92 60 Q120 50 148 60 L148 64 Q120 55 92 64 Z" fill="' + u('tenugui') + '"/>';
+      }
+    }
+    s += '</svg>';
+    return s;
+  }
+
+  function renderMission() {
+    var kidId = state.activeKid;
+    var hero = $('#missionHero');
+    if (!hero) return;
+    var kid = KIDS[kidId];
+    var g = state.gear[kidId];
+    var stk = state.stickers[kidId] || 0;
+    var life = state.lifetime[kidId] || stk;
+    var lv = levelInfo(kidId);
+    var st = attendanceStats(kidId);
+    var unlockedN = unlockedCount(kidId);
+    var allUnlocked = unlockedN >= GEAR_IDS.length;
+    var next = nextGear(kidId);
+    var lastReq = GEAR[GEAR.length - 1].req;
+    var fx = ui.levelUpFx === kidId;
+
+    var starSlots = '';
+    var slots = Math.max(5, lv.stars);
+    for (var i = 0; i < slots; i++) starSlots += '<i class="' + (i < lv.stars ? 'on' : '') + '">' + (i < lv.stars ? '★' : '☆') + '</i>';
+
+    var equippedList = GEAR.filter(function (it) { return g.equipped[it.id]; });
+    var equipChips = equippedList.map(function (it) { return '<span class="eq-chip">' + esc(it.name) + '</span>'; }).join('');
+
+    var nextHTML;
+    if (next) {
+      var pct = Math.min(100, Math.round(stk / next.req * 100));
+      nextHTML = '<div class="next-gear">' +
+        '<div class="ng-head"><span>다음 목표 <b>' + esc(next.name) + '</b></span><span class="ng-left">' + (next.req - stk) + '개 남음</span></div>' +
+        '<div class="ng-bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="ng-foot"><span>스티커 ' + stk + ' / ' + next.req + '개</span><span>호면까지 ' + Math.max(0, lastReq - stk) + '개</span></div>' +
+      '</div>';
+    } else {
+      nextHTML = '<div class="next-gear is-complete"><div class="ng-head"><span>🏅 <b>장비 9/9 풀세트 완성!</b></span><span class="ng-left">레벨업 가능</span></div></div>';
+    }
+
+    var luHTML = '<div class="levelup-box' + (allUnlocked ? ' is-ready' : '') + '">' +
+      '<div class="lu-info">' +
+        '<small>수련 레벨 · 다음 목표 ' + esc(nextLevelName(kidId)) + '</small>' +
+        '<strong>Lv.' + lv.level + ' ' + esc(lv.name) + '</strong>' +
+        '<span>' + (allUnlocked ? '장비 9/9 완성! 레벨업 버튼을 눌러 보세요' : (next ? next.name + '까지 ' + (next.req - stk) + '개 남았어요' : '')) + '</span>' +
+      '</div>' +
+      (allUnlocked
+        ? '<button type="button" class="btn-levelup" id="levelUpBtn" data-kid="' + kidId + '">✨ 레벨업 하기!</button>'
+        : '<button type="button" class="btn-levelup" disabled>🔒 장비 ' + unlockedN + '/9</button>') +
+    '</div>';
+
+    var lastLog = (state.levelLog[kidId] || [])[0];
+    var medalLog = lastLog ? '<div class="medal-log">🏅 ' + lastLog.date.slice(2).replace(/-/g, '.') + ' · Lv.' + lastLog.from + ' ' + esc(levelName(lastLog.from)) + ' → Lv.' + lastLog.to + ' ' + esc(lastLog.name) + ' 달성 · 훈장 ★' + (lastLog.stars != null ? lastLog.stars : lastLog.to - 1) + '</div>' : '';
+
+    hero.innerHTML =
+      '<article class="card hero-card' + (lv.level > 1 ? ' is-royal' : '') + (fx ? ' levelup-burst' : '') + '">' +
+        '<div class="hero-top">' +
+          '<div class="hero-id">' +
+            '<div class="hero-name-row">' + badgeHTML(kidId) + '<strong class="hero-name">' + kid.name + '</strong><span class="lv-badge">Lv.' + lv.level + '</span></div>' +
+            '<div class="hero-sub"><span class="hero-lv-name">' + esc(lv.name) + '</span> · ' + kid.clsName + ' · ' + kid.grade + '</div>' +
+          '</div>' +
+          '<div class="sticker-pill"><span>★</span><strong>' + stk + '</strong><small>칭찬 스티커</small></div>' +
+        '</div>' +
+        '<div class="hero-stage">' +
+          avatarSVG(kidId) +
+          '<div class="stage-medals"><span class="star-slots">' + starSlots + '</span><span class="stage-total">누적 ' + life + '개</span></div>' +
+        '</div>' +
+        '<div class="equip-chips">' + equipChips + '</div>' +
+        medalLog +
+        '<div class="hero-stats">' +
+          '<div><strong>' + st.monthPresent + '<span>회</span></strong><small>이번 달 출석</small></div>' +
+          '<div><strong>' + st.missionsDone + '<span>/3</span></strong><small>출석 미션 달성</small></div>' +
+          '<div><strong>' + unlockedN + '<span>/9</span></strong><small>해금 장비</small></div>' +
+        '</div>' +
+        nextHTML +
+        luHTML +
+        (fx ? '<div class="burst-sparkles" aria-hidden="true"><i>✦</i><i>★</i><i>✦</i><i>★</i><i>✦</i><i>★</i></div>' : '') +
+      '</article>';
+
+    var rows = missionRows(st);
+    $('#missionList').innerHTML = '<article class="card mission-card">' +
+      '<div class="seg-head"><h2>이번 달 출석 미션</h2><span class="seg-sub">달성하면 스티커 보너스</span></div>' +
+      '<ul class="mission-list">' + rows.map(function (r) {
+        var done = r.cur >= r.goal;
+        var pct = Math.min(100, Math.round(r.cur / r.goal * 100));
+        return '<li class="mission-item' + (done ? ' is-done' : '') + '">' +
+          '<span class="m-icon">' + missionIcon(r.icon) + '</span>' +
+          '<div class="m-body">' +
+            '<div class="m-top"><strong>' + esc(r.title) + '</strong><span class="m-state">' + (done ? '달성 · +' + r.reward + '★' : '보상 +' + r.reward + '★') + '</span></div>' +
+            '<p class="m-desc">' + esc(r.desc) + '</p>' +
+            '<div class="m-progress"><div class="m-bar"><i style="width:' + pct + '%"></i></div><span>' + r.cur + ' / ' + r.goal + r.unit + '</span></div>' +
+          '</div>' +
+        '</li>';
+      }).join('') + '</ul>' +
+    '</article>';
+
+    var logs = state.stickerLog[kidId] || [];
+    var shown = ui.logExpanded ? logs : logs.slice(0, 5);
+    $('#stickerHistory').innerHTML = '<article class="card sticker-card">' +
+      '<div class="seg-head"><h2>최근 받은 칭찬 스티커</h2><span class="seg-sub">이번 레벨 ' + stk + '개 · 누적 ' + life + '개</span></div>' +
+      (logs.length
+        ? '<ul class="sticker-log">' + shown.map(function (e) {
+            var d = String(e.date || '').slice(5).replace('-', '.');
+            var cls = (e.kind === 'level' ? 'is-level' : (e.delta > 1 ? 'is-bonus' : ''));
+            return '<li class="' + cls + '">' +
+              '<span class="sl-date">' + d + '</span>' +
+              '<span class="sl-reason">' + esc(e.reason) + '</span>' +
+              '<b class="sl-delta">' + (e.delta ? '+' + e.delta : '★') + '</b>' +
+            '</li>';
+          }).join('') + '</ul>' +
+          (logs.length > 5 ? '<button type="button" class="log-more" id="stickerLogMore">' + (ui.logExpanded ? '접기 ▴' : '전체 ' + logs.length + '건 보기 ▾') + '</button>' : '')
+        : '<div class="log-empty">아직 받은 칭찬 스티커가 없어요. 사범님 모드에서 칭찬 스티커를 받아 보세요.</div>') +
+    '</article>';
+
+    $('#gearCount').textContent = unlockedN + '/9';
+    var cyc = $('#gearCycleLabel');
+    if (cyc) cyc.textContent = lv.level > 1 ? 'Lv.' + lv.level + ' 고급 도전' : 'Lv.1 기본 도전';
+    var grid = $('#gearGrid');
+    grid.innerHTML = GEAR.map(function (it, idx) {
+      var unlocked = g.unlocked.indexOf(it.id) >= 0;
+      var equipped = !!g.equipped[it.id];
+      var canUnlock = !unlocked && stk >= it.req;
+      var cls = 'gear-card' + (unlocked ? ' is-unlocked' : canUnlock ? ' is-ready' : ' is-locked') + (equipped ? ' is-equipped' : '') + (lv.level > 1 ? ' is-royal' : '');
+      var stateText, btn;
+      if (unlocked) {
+        if (equipped) {
+          stateText = it.id === 'top' ? '기본 지급' : '해금 · 착용 중';
+          btn = it.id === 'top'
+            ? '<span class="gear-btn is-static">기본 착용</span>'
+            : '<button type="button" class="gear-btn is-on" data-equip="' + it.id + '">장착 중 · 해제</button>';
+        } else {
+          stateText = '해금 완료 · 장착 대기';
+          btn = '<button type="button" class="gear-btn is-equip" data-equip="' + it.id + '">장착하기</button>';
+        }
+      } else if (canUnlock) {
+        stateText = '해금 가능!';
+        btn = '<button type="button" class="gear-btn is-equip" data-equip="' + it.id + '">해금하기</button>';
+      } else {
+        stateText = (it.req - stk) + '개 남음';
+        btn = '<button type="button" class="gear-btn is-locked" disabled>🔒 ' + (it.req - stk) + '개 남음</button>';
+      }
+      var barPct = it.req === 0 ? 100 : Math.min(100, Math.round(stk / it.req * 100));
+      var gaugeText = it.req === 0 ? '기본 장비' : (unlocked ? '필요 ' + it.req + '개 완료' : stk + ' / ' + it.req + '개');
+      return '<article class="' + cls + '" data-gear="' + it.id + '">' +
+        '<div class="gear-top"><span class="gear-no">' + (idx + 1) + '</span>' + (equipped ? '<span class="gear-tag">착용 중</span>' : (unlocked ? '<span class="gear-tag is-off">해금</span>' : '<span class="gear-tag is-lock">🔒</span>')) + '</div>' +
+        '<div class="gear-ic">' + gearIconSVG(it.id) + '</div>' +
+        '<h3>' + esc(it.name) + '</h3>' +
+        '<p class="gear-sub">' + esc(it.sub) + '</p>' +
+        '<div class="gear-gauge"><div class="g-bar"><i style="width:' + barPct + '%"></i></div><span>' + gaugeText + '</span></div>' +
+        '<p class="gear-state">' + stateText + '</p>' +
+        btn +
+      '</article>';
+    }).join('');
+
+    $all('[data-equip]', grid).forEach(function (b) {
+      b.addEventListener('click', function () { toggleEquip(kidId, b.getAttribute('data-equip')); });
+    });
+    var more = $('#stickerLogMore');
+    if (more) more.addEventListener('click', function () { ui.logExpanded = !ui.logExpanded; renderMission(); });
+    var lu = $('#levelUpBtn');
+    if (lu) lu.addEventListener('click', function () { doLevelUp(kidId); });
+  }
+
+  /* =============== 사범님 모드 =============== */
+  function renderAdmin() {
+    var now = todayDate();
+    $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
+    var counts = { none: 0, in: 0, out: 0 };
+    KID_ORDER.forEach(function (id) { counts[state.attendance[id].status]++; });
+    $('#adminSummary').innerHTML =
+      '<div class="summary-tile"><strong>' + counts.none + '</strong><span>등원 전</span></div>' +
+      '<div class="summary-tile t-in"><strong>' + counts.in + '</strong><span>수련 중</span></div>' +
+      '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
+
+    var roster = $('#adminRoster');
+    roster.innerHTML = KID_ORDER.map(function (id) {
+      var k = KIDS[id];
+      var a = state.attendance[id];
+      var lv = levelInfo(id);
+      var stk = state.stickers[id] || 0;
+      var badge = a.status === 'in' ? '<span class="status-badge in">수련 중</span>' :
+                  a.status === 'out' ? '<span class="status-badge out">하원 완료</span>' :
+                  '<span class="status-badge none">등원 전</span>';
+      var actions = '';
+      if (a.status === 'none') {
+        actions = '<button type="button" class="btn btn-navy" data-act="in" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>등원 처리</button>';
+      } else if (a.status === 'in') {
+        actions = '<button type="button" class="btn btn-green" data-act="out" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>하원 처리</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm" data-act="undo-in" data-kid="' + id + '">등원 취소</button>';
+      } else {
+        actions = '<button type="button" class="btn btn-outline-navy" data-act="undo-out" data-kid="' + id + '">하원 취소</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm" data-act="reset-kid" data-kid="' + id + '">처음으로</button>';
+      }
+      var rankOpts = RANK_OPTIONS.map(function (r) {
+        return '<option value="' + r + '"' + (rankOf(id) === r ? ' selected' : '') + '>' + r + '</option>';
+      }).join('');
+      var reasonOpts = PRAISE_REASONS.map(function (r) {
+        return '<option value="' + r + '"' + (ui.reason[id] === r ? ' selected' : '') + '>' + r + '</option>';
+      }).join('');
+      return '<article class="roster-card is-linked" data-kid="' + id + '">' +
+        '<div class="roster-head">' +
+          '<span class="roster-avatar">' + k.initial + '</span>' +
+          '<span class="roster-info"><strong>' + badgeHTML(id, 'is-sm') + '<span>' + k.name + '</span></strong><small>' + k.clsName + ' · ' + k.grade + ' · 학부모 화면 연동</small></span>' +
+          badge +
+        '</div>' +
+        '<div class="roster-meta">' +
+          '<label class="rank-select"><span>급수·단수</span>' +
+            '<select data-rank="' + id + '" aria-label="' + k.name + ' 급수·단수 변경">' + rankOpts + '</select>' +
+          '</label>' +
+          '<div class="roster-sticker"><span>칭찬 스티커</span><strong>★ ' + stk + '</strong><small>Lv.' + lv.level + ' ' + esc(lv.name) + '</small></div>' +
+        '</div>' +
+        '<div class="roster-times">' +
+          '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
+          '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
+        '</div>' +
+        '<div class="roster-actions">' + actions + '</div>' +
+        '<div class="sticker-give">' +
+          '<select data-reason="' + id + '" aria-label="' + k.name + ' 칭찬 사유 선택">' + reasonOpts + '</select>' +
+          '<button type="button" class="btn btn-gold" data-give="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>+ 칭찬 스티커 주기</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    $all('[data-act]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        adminAction(b.getAttribute('data-act'), b.getAttribute('data-kid'));
+      });
+    });
+    $all('[data-rank]', roster).forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        changeRank(sel.getAttribute('data-rank'), sel.value);
+      });
+    });
+    $all('[data-reason]', roster).forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        ui.reason[sel.getAttribute('data-reason')] = sel.value;
+      });
+    });
+    $all('[data-give]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-give');
+        giveSticker(id, ui.reason[id] || PRAISE_REASONS[0]);
+      });
+    });
+  }
+
+  function adminAction(act, kidId) {
+    var k = KIDS[kidId];
+    var a = state.attendance[kidId];
+    var now = fmtNow();
+    var msg = '';
+    if (act === 'in') {
+      a.status = 'in'; a.inTime = now; a.outTime = null;
+      msg = k.name + ' 등원 처리 · 학부모 화면에 반영됐습니다';
+    } else if (act === 'out') {
+      a.status = 'out'; a.outTime = now;
+      msg = k.name + ' 하원 처리 · 학부모 화면에 반영됐습니다';
+    } else if (act === 'undo-in') {
+      a.status = 'none'; a.inTime = null; a.outTime = null;
+      msg = k.name + ' 등원을 취소했습니다';
+    } else if (act === 'undo-out') {
+      a.status = 'in'; a.outTime = null;
+      msg = k.name + ' 하원을 취소 · 수련 중으로 바뀌었습니다';
+    } else if (act === 'reset-kid') {
+      a.status = 'none'; a.inTime = null; a.outTime = null;
+      msg = k.name + ' 오늘 상태를 처음으로 되돌렸습니다';
+    }
+    saveState();
+    refreshAll();
+    showToast(msg);
+  }
+
+  /* ----- 급수/단수 변경 · 칭찬 스티커 지급 · 장비 장착 · 레벨업 ----- */
+  function changeRank(kidId, rank) {
+    if (RANK_OPTIONS.indexOf(rank) < 0) return;
+    var prev = rankOf(kidId);
+    if (prev === rank) return;
+    state.ranks[kidId] = rank;
+    saveState();
+    refreshAll();
+    showToast(KIDS[kidId].name + ' 급수·단수 변경 · ' + prev + ' → ' + rank);
+  }
+
+  function giveSticker(kidId, reason) {
+    var k = KIDS[kidId];
+    state.stickers[kidId] = (state.stickers[kidId] || 0) + 1;
+    state.lifetime[kidId] = (state.lifetime[kidId] || 0) + 1;
+    if (!state.stickerLog[kidId]) state.stickerLog[kidId] = [];
+    state.stickerLog[kidId].unshift({ date: isoDate(todayDate()), reason: reason, delta: 1 });
+    var newly = syncUnlocks(kidId);
+    if (newly.length) state.gearNews[kidId] = true;
+    saveState();
+    refreshAll();
+    var total = state.stickers[kidId];
+    if (newly.length) {
+      var names = newly.map(function (g) { return "'" + g.name + "'"; }).join(', ');
+      showToast('🎉 ' + k.name + ' ' + names + ' 해금! 스티커 ' + total + '개 · 미션·장비 탭에서 장착하세요');
+    } else {
+      var next = nextGear(kidId);
+      showToast(k.name + ' +1 칭찬 스티커 (' + reason + ') · 총 ' + total + '개' + (next ? ' · ' + next.name + '까지 ' + (next.req - total) + '개' : ' · 모든 장비 해금!'));
+    }
+  }
+
+  function toggleEquip(kidId, gearId) {
+    var g = state.gear[kidId];
+    var it = gearById(gearId);
+    if (!it) return;
+    var k = KIDS[kidId];
+    if (g.unlocked.indexOf(gearId) < 0) {
+      if ((state.stickers[kidId] || 0) < it.req) return;
+      g.unlocked.push(gearId);
+      saveState();
+      refreshAll();
+      showToast("'" + it.name + "' 해금 완료! 장착하기를 눌러 착용할 수 있어요");
+      return;
+    }
+    if (gearId === 'top' && g.equipped.top) {
+      showToast('도복 상의는 기본으로 항상 착용합니다');
+      return;
+    }
+    g.equipped[gearId] = !g.equipped[gearId];
+    saveState();
+    refreshAll();
+    showToast(k.name + ' ' + it.name + (g.equipped[gearId] ? ' 장착!' : ' 해제'));
+  }
+
+  function doLevelUp(kidId) {
+    var g = state.gear[kidId];
+    if (unlockedCount(kidId) < GEAR_IDS.length) return;
+    var k = KIDS[kidId];
+    var cyc = state.stickers[kidId] || 0;
+    var newLv = (state.level[kidId] || 1) + 1;
+    if (!state.levelLog[kidId]) state.levelLog[kidId] = [];
+    state.level[ kidId ] = newLv;
+    state.stars[kidId] = (state.stars[kidId] || 0) + 1;
+    state.levelLog[kidId].unshift({ date: isoDate(todayDate()), from: newLv - 1, to: newLv, name: levelName(newLv), stars: state.stars[kidId], cycleStickers: cyc, total: state.lifetime[kidId] || 0 });
+    if (!state.stickerLog[kidId]) state.stickerLog[kidId] = [];
+    state.stickerLog[kidId].unshift({ date: isoDate(todayDate()), reason: '레벨업 훈장 · Lv.' + newLv + ' ' + levelName(newLv) + ' 달성', delta: 0, kind: 'level' });
+    // 새 레벨 장비 도전을 처음부터 다시 시작 (누적 스티커와 훈장은 기록에 남음)
+    state.stickers[kidId] = 0;
+    state.gear[kidId] = { unlocked: ['top'], equipped: defaultEquipped() };
+    state.gearNews[kidId] = false;
+    ui.levelUpFx = kidId;
+    ui.logExpanded = false;
+    saveState();
+    refreshAll();
+    showToast('🎉 ' + k.name + ' Lv.' + newLv + ' ' + levelName(newLv) + ' 달성! 훈장 ★' + state.stars[kidId] + ' 획득 — 새 장비 도전 시작');
+    clearTimeout(levelFxTimer);
+    levelFxTimer = setTimeout(function () {
+      if (ui.levelUpFx === kidId) {
+        ui.levelUpFx = null;
+        if (ui.tab === 'mission') renderMission();
+      }
+    }, 3200);
+  }
+
+  /* ----- 앨범 업로드 폼 ----- */
+  var uploadFiles = [];
+  function renderUploadChips() {
+    var box = $('#upFileList');
+    box.innerHTML = uploadFiles.map(function (f) {
+      var isVid = f.type.indexOf('video') === 0;
+      return '<span class="file-chip' + (isVid ? ' video' : '') + '"><i>' + (isVid ? '영상' : '사진') + '</i><span>' + esc(f.name) + '</span></span>';
+    }).join('');
+  }
+  function resetUploadForm() {
+    uploadFiles = [];
+    renderUploadChips();
+    $('#upFile').value = '';
+    $('#upTitle').value = '';
+    $('#upComment').value = '';
+    $('#upKid').value = '';
+  }
+
+  function handleUploadSubmit(e) {
+    e.preventDefault();
+    var cls = $('#upClass').value;
+    var kidId = $('#upKid').value || null;
+    var title = $('#upTitle').value.trim();
+    var comment = $('#upComment').value.trim();
+    if (!comment) {
+      showToast('사범님 코멘트를 적어 주세요');
+      $('#upComment').focus();
+      return;
+    }
+    if (!title) title = CLASS_LABEL[cls] + ' 오늘의 수련 기록';
+
+    var first = uploadFiles[0];
+    var isVideo = uploadFiles.some(function (f) { return f.type.indexOf('video') === 0; });
+    var todayIso = isoDate(todayDate());
+
+    function finish(imageData) {
+      var item = {
+        id: 'u' + Date.now(),
+        type: isVideo ? 'video' : 'photo',
+        cls: cls,
+        date: todayIso,
+        title: title,
+        comment: comment,
+        scene: 'upload',
+        duration: isVideo ? '0:18' : null,
+        kid: kidId,
+        imageData: imageData || null,
+        fileName: first ? first.name : null,
+        createdAt: Date.now(),
+        isNew: true
+      };
+      state.customAlbum.unshift(item);
+      saveState();
+      resetUploadForm();
+      state.albumSeen = true;
+      saveState();
+      renderAlbum();
+      $('#albumTabDot').classList.remove('off');
+      // 새로 올린 항목이 보이도록 상태 초기화 후 알림
+      ui.albumCls = 'all'; ui.albumDate = 'all';
+      renderAlbum();
+      showToast('수련앨범에 등록됐습니다 · 학부모 화면에 바로 반영');
+    }
+
+    if (!isVideo && first && first.size <= 2.5 * 1024 * 1024) {
+      var reader = new FileReader();
+      reader.onload = function () { finish(reader.result); };
+      reader.onerror = function () { finish(null); };
+      reader.readAsDataURL(uploadFiles[0]);
+    } else {
+      finish(null);
+    }
+  }
+
+  /* =============== 토스트 =============== */
+  var toastTimer = null;
+  function showToast(msg) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  }
+
+  /* =============== 초기화 / 이벤트 바인딩 =============== */
+  function bind() {
+    // 탭
+    $all('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); });
+    });
+
+    // 홈 배너 → 공지 (하단 탭에서 빼고 서브뷰로 열림)
+    $('#homeNoticeBanner').addEventListener('click', function () {
+      switchTab('notice', { openId: 'n1' });
+    });
+    $('#goScheduleBtn').addEventListener('click', function () { switchTab('schedule'); });
+    $('#goNoticeBtn').addEventListener('click', function () { switchTab('notice'); });
+    $('#noticeBack').addEventListener('click', function () { switchTab(ui.noticeFrom || 'home'); });
+    $('#bellBtn').addEventListener('click', function () {
+      switchTab('notice', { openId: 'n1' });
+      showToast('새 공지 1건 · 12월 25일 성탄절 휴관 안내');
+    });
+
+    // 일정 토글
+    $all('.seg-toggle button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        ui.schedView = b.getAttribute('data-view');
+        renderSchedule();
+      });
+    });
+    $('#schedPrev').addEventListener('click', function () {
+      var ms = eventMonths(), i = ms.indexOf(ui.schedMonth);
+      if (i > 0) { ui.schedMonth = ms[i - 1]; ui.schedSelected = null; renderSchedule(); }
+    });
+    $('#schedNext').addEventListener('click', function () {
+      var ms = eventMonths(), i = ms.indexOf(ui.schedMonth);
+      if (i < ms.length - 1) { ui.schedMonth = ms[i + 1]; ui.schedSelected = null; renderSchedule(); }
+    });
+
+    // 앨범 날짜 필터
+    $('#albumDateFilter').addEventListener('change', function (e) {
+      ui.albumDate = e.target.value;
+      renderAlbum();
+    });
+
+    // 앨범 모달 닫기
+    $('#modalClose').addEventListener('click', closeAlbumModal);
+    $('#albumModal').addEventListener('click', function (e) {
+      if (e.target.getAttribute('data-close') === '1') closeAlbumModal();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('#albumModal').hidden) closeAlbumModal();
+    });
+
+    // 사범님 모드
+    $('#resetAttendanceBtn').addEventListener('click', function () {
+      state.attendance = clone(DEFAULT_STATE.attendance);
+      saveState();
+      refreshAll();
+      showToast('오늘 상태를 예시 상태로 되돌렸습니다');
+    });
+    $('#upFile').addEventListener('change', function (e) {
+      uploadFiles = Array.prototype.slice.call(e.target.files || []);
+      renderUploadChips();
+    });
+    $('#uploadForm').addEventListener('submit', handleUploadSubmit);
+
+    window.addEventListener('hashchange', function () {
+      var h = (location.hash || '').replace('#', '');
+      switchTab(h || 'home');
+    });
+  }
+
+  function init() {
+    KID_ORDER.forEach(function (id) { syncUnlocks(id); });
+    bind();
+    renderKidSwitch();
+    renderHome();
+    renderUploadKidOptions();
+    renderMission();
+    updateMissionDot();
+    // 해시로 진입 (app.html#schedule 등)
+    var h = (location.hash || '').replace('#', '');
+    switchTab(['home', 'schedule', 'mission', 'album', 'notice', 'admin'].indexOf(h) >= 0 ? h : 'home');
+    if (!state.albumSeen) $('#albumTabDot').classList.remove('off');
+  }
+
+  init();
+})();

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>진성검도관 학부모 웹앱 — 등·하원 · 일정 · 미션·장비 · 수련앨범</title>
+<meta name="description" content="진성검도관 학부모용 웹앱 시안 — 오늘의 등·하원 현황, 출석 캘린더, 도장 일정, 미션·장비 도감, 수련앨범, 사범님 모드.">
+<meta name="theme-color" content="#0F2342">
+<link rel="icon" type="image/png" href="assets/jinseong-mark-navy.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="app-body">
+<div class="app-shell" id="appShell">
+
+  <!-- ================= HEADER ================= -->
+  <header class="app-header">
+    <div class="app-top">
+      <a class="app-brand" href="index.html" aria-label="진성검도관 홈페이지로">
+        <span class="app-brand-mark"><img src="assets/jinseong-mark-white.png" alt=""></span>
+        <span class="app-brand-text">
+          <strong>진성검도관</strong>
+          <em>학부모 웹앱</em>
+        </span>
+      </a>
+      <button class="icon-btn" id="bellBtn" type="button" aria-label="알림">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5h11l-1.3-2V10a4.2 4.2 0 1 0-8.4 0v4.5Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>
+        <i class="bell-dot"></i>
+      </button>
+    </div>
+
+    <div class="kid-switch" id="kidSwitch" role="tablist" aria-label="관원 선택"></div>
+  </header>
+
+  <!-- ================= MAIN ================= -->
+  <main class="app-main">
+
+    <!-- ===== VIEW: 홈 (등하원) ===== -->
+    <section class="view" id="view-home" aria-label="홈 등하원 현황">
+      <button class="notice-banner" id="homeNoticeBanner" type="button">
+        <span class="nb-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5h11l-1.3-2V10a4.2 4.2 0 1 0-8.4 0v4.5Z"/><path d="M10 19a2.2 2.2 0 0 0 4 0"/></svg>
+        </span>
+        <span class="nb-text">
+          <small>도장 공지</small>
+          <strong>12월 25일(금) 성탄절 휴관 안내</strong>
+        </span>
+        <svg class="nb-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
+
+      <article class="card today-card" id="todayCard"></article>
+
+      <article class="card attendance-card">
+        <div class="seg-head">
+          <h2>이번 달 출석</h2>
+          <span class="seg-sub" id="attMonthLabel"></span>
+        </div>
+        <div class="att-summary">
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="ring-bg" cx="50" cy="50" r="42"/>
+              <circle class="ring-fg" id="attRing" cx="50" cy="50" r="42"/>
+            </svg>
+            <div class="ring-label"><strong id="attRate">0</strong><span>%</span><small>출석률</small></div>
+          </div>
+          <ul class="att-stats">
+            <li><i class="st-dot st-present"></i><span>출석</span><strong id="cntPresent">0</strong><small>회</small></li>
+            <li><i class="st-dot st-absent"></i><span>결석</span><strong id="cntAbsent">0</strong><small>회</small></li>
+            <li><i class="st-dot st-upcoming"></i><span>예정</span><strong id="cntUpcoming">0</strong><small>회</small></li>
+          </ul>
+        </div>
+
+        <div class="cal" id="attCalendar" aria-label="월간 출석 캘린더"></div>
+        <div class="cal-foot">
+          <div class="legend">
+            <span><i class="lg lg-present"></i>출석</span>
+            <span><i class="lg lg-absent"></i>결석</span>
+            <span><i class="lg lg-upcoming"></i>예정</span>
+            <span><i class="lg lg-off"></i>휴관</span>
+          </div>
+          <p class="cal-detail" id="attDayDetail" aria-live="polite">날짜를 눌러 출석 기록을 확인하세요.</p>
+        </div>
+      </article>
+
+      <div class="mini-actions">
+        <a class="mini-action" href="tel:0624470606">
+          <span class="ma-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4.5h3.2l1.6 4-2 1.4a12 12 0 0 0 5.8 5.8l1.4-2 4 1.6v3.2a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 3.5 6.7a2 2 0 0 1 2-2.2Z"/></svg></span>
+          <span><strong>도장에 전화</strong><small>062-447-0606</small></span>
+        </a>
+        <button class="mini-action" id="goScheduleBtn" type="button">
+          <span class="ma-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>
+          <span><strong>이번 주 일정</strong><small>1월 승급심사 · 휴관</small></span>
+        </button>
+      </div>
+
+      <p class="sim-note"><i></i>시안용 예시 화면입니다. <b>사범님 모드</b>에서 등원·하원을 누르면 이 화면에 바로 반영됩니다.</p>
+    </section>
+
+    <!-- ===== VIEW: 일정안내 ===== -->
+    <section class="view" id="view-schedule" aria-label="도장 일정안내" hidden>
+      <div class="view-head">
+        <div>
+          <p class="view-eyebrow">SCHEDULE</p>
+          <h2 class="view-title">도장 일정안내</h2>
+        </div>
+        <div class="seg-toggle" role="tablist" aria-label="보기 방식">
+          <button type="button" class="on" data-view="month" role="tab" aria-selected="true">월간</button>
+          <button type="button" data-view="list" role="tab" aria-selected="false">목록</button>
+        </div>
+      </div>
+
+      <div id="scheduleMonthView">
+        <article class="card sched-cal-card">
+          <div class="month-nav">
+            <button type="button" id="schedPrev" aria-label="이전 달"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+            <strong id="schedMonthLabel">2026년 12월</strong>
+            <button type="button" id="schedNext" aria-label="다음 달"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+          </div>
+          <div class="cal sched-cal" id="schedCalendar"></div>
+          <div class="legend legend-ev">
+            <span><i class="lg lg-exam"></i>심사</span>
+            <span><i class="lg lg-contest"></i>대회</span>
+            <span><i class="lg lg-closed"></i>휴관</span>
+            <span><i class="lg lg-event"></i>행사·특강</span>
+          </div>
+        </article>
+        <div id="schedDayDetail"></div>
+      </div>
+
+      <div id="scheduleListView" hidden></div>
+
+      <div class="view-head view-head--sub">
+        <div>
+          <p class="view-eyebrow">NOTICE</p>
+          <h2 class="view-title view-title--sm">공지사항</h2>
+        </div>
+        <button class="text-btn" id="goNoticeBtn" type="button">전체 보기 →</button>
+      </div>
+      <div id="schedNoticePreview" class="notice-list"></div>
+    </section>
+
+    <!-- ===== VIEW: 미션·장비 ===== -->
+    <section class="view" id="view-mission" aria-label="미션·장비" hidden>
+      <div class="view-head">
+        <div>
+          <p class="view-eyebrow">MISSION &amp; GEAR</p>
+          <h2 class="view-title">미션·장비</h2>
+        </div>
+        <span class="count-pill" id="gearCount">0/9</span>
+      </div>
+      <p class="view-desc">칭찬 스티커를 모아 검도 장비를 하나씩 해금하고 캐릭터에게 장착해 보세요. 장비 9단계를 모두 모으면 레벨업할 수 있습니다.</p>
+
+      <div id="missionHero"></div>
+      <div id="missionList"></div>
+      <div id="stickerHistory"></div>
+
+      <div class="view-head view-head--sub">
+        <div>
+          <p class="view-eyebrow">GEAR COLLECTION</p>
+          <h2 class="view-title view-title--sm">장비 도감</h2>
+        </div>
+        <span class="seg-sub" id="gearCycleLabel"></span>
+      </div>
+      <div class="gear-grid" id="gearGrid"></div>
+      <p class="sim-note"><i></i>시안용 예시 화면입니다. <b>사범님 모드</b>에서 <b>+ 칭찬 스티커 주기</b>를 누르면 스티커가 쌓이고 장비가 해금됩니다.</p>
+    </section>
+
+    <!-- ===== VIEW: 수련앨범 ===== -->
+    <section class="view" id="view-album" aria-label="수련앨범" hidden>
+      <div class="view-head">
+        <div>
+          <p class="view-eyebrow">TRAINING ALBUM</p>
+          <h2 class="view-title">수련앨범</h2>
+        </div>
+        <span class="count-pill" id="albumCount">0</span>
+      </div>
+      <p class="view-desc">사범님이 올려 주신 수련 사진과 영상, 그리고 사범님의 한마디를 확인해 보세요.</p>
+
+      <div class="album-filters">
+        <div class="chip-row" id="albumClassChips" role="tablist" aria-label="반별 필터"></div>
+        <label class="date-select">
+          <span class="sr-only">날짜 필터</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>
+          <select id="albumDateFilter" aria-label="날짜 필터">
+            <option value="all">전체 기간</option>
+            <option value="2026-12">2026년 12월</option>
+            <option value="2026-11">2026년 11월</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="album-list" id="albumList"></div>
+      <div class="album-empty" id="albumEmpty" hidden>
+        <span>珍</span>
+        <p>조건에 맞는 수련 기록이 없습니다.</p>
+      </div>
+    </section>
+
+    <!-- ===== VIEW: 공지 (홈 상단 배너 · 종 아이콘에서 열림) ===== -->
+    <section class="view" id="view-notice" aria-label="공지사항" hidden>
+      <div class="view-head">
+        <div>
+          <p class="view-eyebrow">NOTICE</p>
+          <h2 class="view-title">공지사항</h2>
+        </div>
+        <button type="button" class="back-btn" id="noticeBack">← 홈으로</button>
+      </div>
+      <div class="notice-list" id="noticeList"></div>
+    </section>
+
+    <!-- ===== VIEW: 사범님 모드 ===== -->
+    <section class="view" id="view-admin" aria-label="사범님 모드" hidden>
+      <div class="view-head">
+        <div>
+          <p class="view-eyebrow">INSTRUCTOR MODE</p>
+          <h2 class="view-title">사범님 모드</h2>
+        </div>
+        <span class="admin-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.5c0 4.3-2.8 7.4-7 8.8-4.2-1.4-7-4.5-7-8.8V6Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>관리자</span>
+      </div>
+      <p class="view-desc">등원·하원을 처리하면 학부모 화면에 즉시 반영됩니다. 앨범에 사진·영상을 올리는 흐름도 함께 시연할 수 있습니다.</p>
+
+      <div class="admin-summary" id="adminSummary"></div>
+
+      <div class="roster" id="adminRoster"></div>
+
+      <div class="admin-tools">
+        <span>오늘 <b id="adminTodayLabel"></b> · 처리 시각은 현재 시각으로 기록됩니다</span>
+        <button type="button" class="text-btn text-btn--danger" id="resetAttendanceBtn">오늘 상태 초기화</button>
+      </div>
+
+      <article class="card upload-card">
+        <div class="seg-head">
+          <h2>수련앨범에 사진·영상 올리기</h2>
+          <span class="seg-sub">학부모 앨범에 바로 표시</span>
+        </div>
+        <form id="uploadForm" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>반 선택</span>
+              <select id="upClass">
+                <option value="kids">초등부</option>
+                <option value="youth">중·고등부</option>
+                <option value="adult">성인부</option>
+                <option value="event">심사·대회</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>관원 <em>선택</em></span>
+              <select id="upKid">
+                <option value="">전체 / 반 전체</option>
+                <option value="dokyung">김도경</option>
+                <option value="doeun">김도은</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>제목 <em>선택</em></span>
+            <input type="text" id="upTitle" placeholder="예) 목요일 기본기 수련">
+          </label>
+          <label class="field">
+            <span>사범님 코멘트</span>
+            <textarea id="upComment" rows="3" placeholder="예) 기본기 발차기·머리치기 자세가 많이 좋아졌습니다!"></textarea>
+          </label>
+
+          <label class="file-drop" for="upFile">
+            <span class="file-drop-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 4.8-4.5 3.6 3.2 2.6-2.2 4 3.5"/></svg>
+            </span>
+            <span class="file-drop-text">
+              <strong>사진 · 영상 파일 첨부</strong>
+              <small>JPG · PNG · MP4 (시안에서는 선택한 파일명이 표시됩니다)</small>
+            </span>
+            <span class="file-drop-btn">파일 선택</span>
+            <input type="file" id="upFile" accept="image/*,video/*" multiple hidden>
+          </label>
+          <div class="file-chips" id="upFileList"></div>
+
+          <button type="submit" class="btn btn-navy btn-block">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5"/><path d="M5 19h14"/></svg>
+            앨범에 올리기
+          </button>
+          <p class="upload-hint">업로드된 기록은 이 브라우저에 저장되어 <b>수련앨범</b> 탭에 바로 나타납니다. (시안용 · 실제 서버 전송 없음)</p>
+        </form>
+      </article>
+    </section>
+  </main>
+
+  <!-- ================= TAB BAR ================= -->
+  <nav class="tabbar" aria-label="하단 탭">
+    <button type="button" class="tab on" data-tab="home" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9h11v-9"/><path d="M10 19v-5h4v5"/></svg>
+      <span>홈</span>
+    </button>
+    <button type="button" class="tab" data-tab="schedule">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M8 14h3M8 17h6"/></svg>
+      <span>일정안내</span>
+    </button>
+    <button type="button" class="tab" data-tab="mission">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14.5" r="6"/><path d="m9 5.5 3 3.5 3-3.5"/><path d="m12 11.6.9 1.9 2.1.3-1.5 1.5.4 2.1L12 16.4l-1.9 1 .4-2.1-1.5-1.5 2.1-.3Z"/></svg>
+      <span>장비·미션</span>
+      <i class="tab-dot off" id="missionTabDot"></i>
+    </button>
+    <button type="button" class="tab" data-tab="album">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 4.8-4.5 3.6 3.2 2.6-2.2 4 3.5"/></svg>
+      <span>수련앨범</span>
+      <i class="tab-dot" id="albumTabDot"></i>
+    </button>
+    <button type="button" class="tab" data-tab="admin">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.5c0 4.3-2.8 7.4-7 8.8-4.2-1.4-7-4.5-7-8.8V6Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+      <span>사범님</span>
+    </button>
+  </nav>
+
+  <!-- ================= ALBUM MODAL ================= -->
+  <div class="modal" id="albumModal" hidden>
+    <div class="modal-backdrop" data-close="1"></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="modal-close" type="button" id="modalClose" aria-label="닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="modal-media" id="modalMedia"></div>
+      <div class="modal-body">
+        <div class="modal-meta" id="modalMeta"></div>
+        <h3 id="modalTitle"></h3>
+        <div class="coach-note">
+          <span class="coach-avatar">師</span>
+          <div>
+            <small>사범님 코멘트</small>
+            <p id="modalComment"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
