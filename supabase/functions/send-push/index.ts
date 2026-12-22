@@ -1,5 +1,6 @@
 // =====================================================================
-// 진성검도관 학부모 웹앱 · 등·하원 웹 푸시 발송 Edge Function
+// 진성검도관 학부모 웹앱 · 웹 푸시 발송 Edge Function
+//   - 등·하원 알림(student_id, action) + 성인부 유단자 일괄 공지(mode: "adult_dan", title, body)
 //   - 사범님 PIN(instructor_pin_hash) 자체 검증 → verify_jwt=false 로 배포
 //   - Web Push 암호화: RFC 8291 (aes128gcm) + RFC 8188, VAPID: RFC 8292 ES256
 //   - 404 / 410 응답은 만료 구독으로 보고 push_subscriptions 에서 자동 삭제
@@ -166,7 +167,42 @@ function kstNowHHMM(): string {
   }).format(new Date());
 }
 
-interface SubRow { id: number; endpoint: string; p256dh: string; auth: string }
+interface SubRow { id: number; student_id?: string; endpoint: string; p256dh: string; auth: string }
+
+/** 구독 목록으로 웹 푸시 발송 · 404/410 만료 구독 자동 삭제 */
+async function pushToSubscriptions(subs: SubRow[], payloadBytes: Uint8Array) {
+  let sent = 0;
+  let removed = 0;
+  const failed: Array<{ id: number; status?: number; error?: string }> = [];
+  for (const sub of subs || []) {
+    try {
+      const encrypted = await encryptWebPushPayload(payloadBytes, sub.p256dh, sub.auth);
+      const authorization = await buildVapidAuthorization(sub.endpoint);
+      const res = await fetch(sub.endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Encoding': 'aes128gcm',
+          'TTL': '86400',
+          'Urgency': 'high',
+          'Authorization': authorization,
+        },
+        body: encrypted as BodyInit,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        sent++;
+      } else if (res.status === 404 || res.status === 410) {
+        await restDelete(`push_subscriptions?id=eq.${sub.id}`);
+        removed++;
+      } else {
+        failed.push({ id: sub.id, status: res.status });
+      }
+    } catch (e) {
+      failed.push({ id: sub.id, error: String((e as Error)?.message || e) });
+    }
+  }
+  return { sent, removed, failed };
+}
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -176,11 +212,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try { body = await req.json(); } catch { return jsonResp(400, { error: 'invalid JSON' }); }
 
   const pin = String(body.pin ?? '').trim();
+  const mode = String(body.mode ?? '').trim();
   const studentId = String(body.student_id ?? '').trim();
   const action = String(body.action ?? '').trim();
   const timeInput = body.time ? String(body.time).trim() : '';
+  const adultTitle = String(body.title ?? '').trim().slice(0, 80);
+  const adultBody = String(body.body ?? '').trim().slice(0, 300);
 
-  if (!pin || !/^[0-9a-f-]{36}$/i.test(studentId) || (action !== 'in' && action !== 'out')) {
+  if (!pin) return jsonResp(400, { error: 'pin 이 필요합니다.' });
+  if (mode === 'adult_dan') {
+    if (!adultTitle || !adultBody) return jsonResp(400, { error: 'title, body 가 필요합니다.' });
+  } else if (!/^[0-9a-f-]{36}$/i.test(studentId) || (action !== 'in' && action !== 'out')) {
     return jsonResp(400, { error: 'pin, student_id, action(in|out) 이 필요합니다.' });
   }
   if (timeInput && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeInput)) {
@@ -197,12 +239,41 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const got = await sha256Hex(pin);
     if (!expected || expected !== got) return jsonResp(401, { error: 'PIN이 올바르지 않습니다.' });
 
+    // ── 성인부 유단자 일괄 푸시 (mode: "adult_dan") ──
+    if (mode === 'adult_dan') {
+      // 활성 관원 중 class_name 에 '성인' 포함 & rank 에 '단' 포함 → 초단·2단·3단·4단...
+      const targetStudents = await restGet(
+        `students?status=eq.active&class_name=ilike.${encodeURIComponent('*성인*')}&rank=ilike.${encodeURIComponent('*단*')}&select=id,name,rank,class_name`,
+      );
+      const ids = (targetStudents || []).map((s: any) => String(s.id));
+      const subs = ids.length
+        ? await restGet(`push_subscriptions?student_id=in.(${ids.join(',')})&select=id,student_id,endpoint,p256dh,auth`) as SubRow[]
+        : [];
+      const message = {
+        title: adultTitle,
+        body: adultBody,
+        url: '/app.html',
+        icon: '/assets/icon-192.png',
+        badge: '/assets/icon-192.png',
+        tag: 'adult-dan-' + Date.now(),
+      };
+      const r = await pushToSubscriptions(subs || [], enc.encode(JSON.stringify(message)));
+      return jsonResp(200, {
+        ok: true, mode: 'adult_dan',
+        students: (targetStudents || []).length,
+        student_names: (targetStudents || []).map((s: any) => s.name),
+        total: (subs || []).length, sent: r.sent, removed: r.removed,
+        failed: r.failed.length, failed_items: r.failed,
+      });
+    }
+
     // 2) 관원 이름
     const studentRows = await restGet(
-      `students?id=eq.${encodeURIComponent(studentId)}&select=id,name&limit=1`,
+      `students?id=eq.${encodeURIComponent(studentId)}&select=id,name,class_name&limit=1`,
     );
     if (!studentRows.length) return jsonResp(404, { error: '관원을 찾을 수 없습니다.' });
     const studentName = String(studentRows[0].name || '관원');
+    const studentIsAdult = String(studentRows[0].class_name || '').includes('성인');
 
     // 3) 구독 조회
     const subs = await restGet(
@@ -214,49 +285,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const verb = action === 'in' ? '등원했어요' : '하원했어요';
     const message = {
       title,
-      body: `${studentName} 어린이가 ${time}에 ${verb}`,
+      body: `${studentName} ${studentIsAdult ? '관원님이' : '어린이가'} ${time}에 ${verb}`,
       url: '/app.html',
       icon: '/assets/icon-192.png',
       badge: '/assets/icon-192.png',
       tag: `attendance-${studentId}-${action}`,
     };
     const payloadBytes = enc.encode(JSON.stringify(message));
-
-    let sent = 0;
-    let removed = 0;
-    const failed: Array<{ id: number; status?: number; error?: string }> = [];
-
-    for (const sub of subs || []) {
-      try {
-        const encrypted = await encryptWebPushPayload(payloadBytes, sub.p256dh, sub.auth);
-        const authorization = await buildVapidAuthorization(sub.endpoint);
-        const res = await fetch(sub.endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'Content-Encoding': 'aes128gcm',
-            'TTL': '86400',
-            'Urgency': 'high',
-            'Authorization': authorization,
-          },
-          body: encrypted as BodyInit,
-        });
-        if (res.status >= 200 && res.status < 300) {
-          sent++;
-        } else if (res.status === 404 || res.status === 410) {
-          await restDelete(`push_subscriptions?id=eq.${sub.id}`);
-          removed++;
-        } else {
-          failed.push({ id: sub.id, status: res.status });
-        }
-      } catch (e) {
-        failed.push({ id: sub.id, error: String((e as Error)?.message || e) });
-      }
-    }
+    const r = await pushToSubscriptions((subs || []) as SubRow[], payloadBytes);
 
     return jsonResp(200, {
       ok: true, student_id: studentId, student_name: studentName, action, time,
-      total: (subs || []).length, sent, removed, failed: failed.length, failed_items: failed,
+      total: (subs || []).length, sent: r.sent, removed: r.removed, failed: r.failed.length, failed_items: r.failed,
     });
   } catch (e) {
     return jsonResp(500, { error: String((e as Error)?.message || e) });

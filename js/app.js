@@ -15,8 +15,9 @@
   var myChildren = [];       // 로그인한 학부모와 연결된 students 행
   var realMode = false;      // true → state/KIDS 가 DB 자녀 데이터로 채워짐
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
+  var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [] };
+  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [] };
 
   /* =============== 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호) =============== */
   var PIN_KEY = 'jinseong-kendo-pin-v1';
@@ -176,7 +177,7 @@
     { date: '2027-01-17', type: 'event', title: '신년 합동연무 · 가족 교류회', time: '10:00 – 12:00', place: '진성검도관', desc: '전 반 합동 수련 후 가족과 함께하는 교류 시간을 가집니다.' },
     { date: '2027-01-24', type: 'contest', title: '진성관 신년 한마음 대회', time: '09:00 – 15:00', place: '체육관 (추후 안내)', desc: '광주권 도장이 함께하는 친선 대회입니다. 참가 신청은 1월 12일(화)까지.' }
   ];
-  var EV_TYPE_LABEL = { exam: '심사', contest: '대회', closed: '휴관', event: '행사·특강' };
+  var EV_TYPE_LABEL = { exam: '심사', contest: '대회', closed: '휴관', event: '행사·특강', workshop: '강습회' };
 
   var BASE_ALBUM = [
     { id: 'a1', type: 'photo', cls: 'kids', date: '2026-12-19', title: '토요일 기본기 수련', comment: '기본기 발차기·머리치기 자세가 많이 좋아졌습니다!', scene: 'swing', kid: 'dokyung' },
@@ -299,6 +300,34 @@
   }
 
   /* =============== 급수/단수 · 레벨 · 장비 도우미 =============== */
+  /* ----- 성인부 구분 · 다음 단수 ----- */
+  function isAdultFields(clsName, grade) {
+    return String((clsName || '') + ' ' + (grade || '')).indexOf('성인') >= 0;
+  }
+  function kidIsAdult(kidId) {
+    var k = KIDS[kidId];
+    if (!k) return false;
+    return isAdultFields(k.clsName, k.grade);
+  }
+  function nextRank(r) {
+    var i = RANK_OPTIONS.indexOf(r);
+    if (i < 0) return '5급';
+    if (i >= RANK_OPTIONS.length - 1) return '5단';
+    return RANK_OPTIONS[i + 1];
+  }
+  function kidLineName(kidId) {
+    var k = KIDS[kidId];
+    if (!k) return '관원';
+    return kidIsAdult(kidId) ? k.name + ' 관원님' : k.name;
+  }
+  function kidSubline(kidId) {
+    var k = KIDS[kidId];
+    if (!k) return '';
+    if (kidIsAdult(kidId)) return '성인부 · ' + rankOf(kidId);
+    return [k.clsName, k.grade].filter(function (x) { return !!x; }).join(' · ');
+  }
+  function isLoggedIn() { return !!(authSession || PIN_SESSION); }
+
   function rankOf(kidId) { return state.ranks[kidId] || '무급'; }
   function rankClass(r) { return r === '무급' ? 'is-none' : /단$/.test(r) ? 'is-dan' : 'is-kyu'; }
   function rankBadgeHTML(r, extra) {
@@ -558,7 +587,7 @@
       var active = state.activeKid === id;
       return '<button type="button" class="kid-btn' + (active ? ' active' : '') + '" role="tab" aria-selected="' + active + '" data-kid="' + id + '">' +
         '<span class="kid-avatar">' + k.initial + '</span>' +
-        '<span class="k-text"><span class="k-name">' + badgeHTML(id, 'is-sm') + '<span>' + k.name + '</span></span><span class="k-grade">' + k.clsName + ' · ' + k.grade + '</span></span>' +
+        '<span class="k-text"><span class="k-name">' + badgeHTML(id, 'is-sm') + '<span>' + k.name + '</span></span><span class="k-grade">' + esc(kidSubline(id)) + '</span></span>' +
         '<i class="kid-status-dot ' + st + '" title="등하원 상태"></i>' +
         '</button>';
     }).join('');
@@ -570,6 +599,7 @@
         renderHome();
         updateMissionDot();
         if (ui.tab === 'mission') renderMission();
+        if (ui.tab === 'schedule') renderSchedule();
       });
     });
   }
@@ -580,6 +610,14 @@
     var att = state.attendance[state.activeKid];
     var now = todayDate();
     var todayLabel = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + WEEK[now.getDay()] + '요일 · 오늘';
+
+    // 성인부 관원: 등·하원 타임라인 대신 출석 완료/전 + 이번 달 수련 횟수 + 다음 심사 카드
+    if (kidIsAdult(state.activeKid)) {
+      renderAdultHome(kid, att, todayLabel);
+      renderAdultExamCard();
+      renderAttendance();
+      return;
+    }
 
     var badge, sTitle, sSub, sTimeVal, sTimeLabel, sIcon;
     if (att.status === 'in') {
@@ -637,7 +675,125 @@
       '</div>';
     $('#todayCard').innerHTML = html;
 
+    renderAdultExamCard();
     renderAttendance();
+  }
+
+  /* =============== 홈: 성인부 관원 전용 =============== */
+  function renderAdultHome(kid, att, todayLabel) {
+    var id = state.activeKid;
+    var startTime = String(kid.classTime || '').split(/[–~\-]/)[0].replace(/\s+/g, '');
+    var badge, sTitle, sSub, sTimeVal, sTimeLabel, sIcon;
+    if (att.status === 'in') {
+      badge = '<span class="status-badge in">수련 중</span>';
+      sTitle = '오늘 수련 출석 완료';
+      sSub = '입관 ' + (att.inTime || '--:--') + ' · 수련 중';
+      sTimeVal = att.inTime || '--:--'; sTimeLabel = '입관';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>';
+    } else if (att.status === 'out') {
+      badge = '<span class="status-badge out">출석 완료</span>';
+      sTitle = '오늘 수련 출석 완료';
+      sSub = '입관 ' + (att.inTime || '--:--') + (att.outTime ? ' · 퇴관 ' + att.outTime : '');
+      sTimeVal = att.outTime || '--:--'; sTimeLabel = '퇴관';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+    } else {
+      badge = '<span class="status-badge none">출석 전</span>';
+      sTitle = '오늘 수련 출석 전';
+      sSub = startTime ? ('오늘 수련은 ' + kid.classTime + '에 시작합니다') : '사범님이 출석을 처리하면 여기에 표시됩니다';
+      sTimeVal = startTime || '--:--'; sTimeLabel = '수련 시작';
+      sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+    }
+    var stats = attendanceStats(id);
+    var curRank = rankOf(id);
+    var goalRank = nextRank(curRank);
+    var html =
+      '<div class="today-top">' +
+        '<span class="today-date">' + todayLabel + '</span>' +
+        badge +
+      '</div>' +
+      '<div class="today-kid">' +
+        '<span class="kid-avatar-lg">' + kid.initial + '</span>' +
+        '<span><strong>' + badgeHTML(id) + '<span>' + esc(kid.name) + ' 관원님</span></strong><small>' + esc(kidSubline(id)) + (kid.classTime ? ' · ' + esc(kid.classTime) : '') + '</small></span>' +
+      '</div>' +
+      '<div class="status-hero ' + att.status + '">' +
+        '<span class="status-icon">' + sIcon + '</span>' +
+        '<div><div class="s-title">' + sTitle + '</div><div class="s-sub">' + sSub + '</div></div>' +
+        '<div class="s-time"><strong>' + sTimeVal + '</strong><small>' + sTimeLabel + '</small></div>' +
+      '</div>' +
+      '<div class="adult-stats">' +
+        '<div><strong>' + stats.monthPresent + '<span>회</span></strong><small>이번 달 수련</small></div>' +
+        '<div><strong>' + esc(curRank) + '</strong><small>현재 급수·단수</small></div>' +
+        '<div class="is-goal"><strong>' + esc(goalRank) + '</strong><small>다음 목표</small></div>' +
+      '</div>' +
+      '<div class="today-foot">' +
+        '<span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>' + (kid.classTime ? '오늘 수련 <b>성인부 ' + esc(kid.classTime) + '</b>' : '오늘 수련 <b>성인부</b>') + '</span>' +
+        '<span>진성검도관 · 매곡동</span>' +
+      '</div>';
+    $('#todayCard').innerHTML = html;
+  }
+
+  /* =============== 홈: 성인부 다음 승단·승급 심사 카드 =============== */
+  function findNextExam() {
+    var todayIso = isoDate(todayDate());
+    var found = (EVENTS || []).filter(function (ev) {
+      if (!ev || !ev.date || ev.date < todayIso) return false;
+      if (ev.type === 'exam') return true;
+      return /승급|승단|심사/.test(ev.title || '');
+    }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    return found[0] || null;
+  }
+  function goExamSchedule(iso) {
+    ui.schedView = 'month';
+    ui.schedMonth = iso.slice(0, 7);
+    ui.schedSelected = iso;
+    switchTab('schedule');
+    setTimeout(function () {
+      var el = document.getElementById('schedDayDetail');
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }
+  function renderAdultExamCard() {
+    var box = $('#adultExamCard');
+    if (!box) return;
+    var id = state.activeKid;
+    if (!kidIsAdult(id)) { box.hidden = true; box.innerHTML = ''; box.onclick = null; box.onkeydown = null; return; }
+    box.hidden = false;
+    var curRank = rankOf(id);
+    var goalRank = nextRank(curRank);
+    var ev = findNextExam();
+    if (!ev) {
+      box.className = 'card exam-card is-empty';
+      box.removeAttribute('role'); box.removeAttribute('tabindex');
+      box.onclick = null; box.onkeydown = null;
+      box.innerHTML =
+        '<div class="exam-head"><span class="exam-eyebrow">NEXT EXAM</span><span class="exam-dday is-none">예정 없음</span></div>' +
+        '<h3 class="exam-title">예정된 승단·승급 심사 일정이 없습니다</h3>' +
+        '<p class="exam-meta">새 심사 일정이 등록되면 여기에 바로 표시됩니다.</p>';
+      return;
+    }
+    var d = parseISO(ev.date);
+    var dateLabel = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')';
+    box.className = 'card exam-card';
+    box.setAttribute('role', 'button');
+    box.setAttribute('tabindex', '0');
+    box.setAttribute('aria-label', '다음 승단·승급 심사 일정 보기');
+    box.innerHTML =
+      '<div class="exam-head">' +
+        '<span class="exam-eyebrow">다음 승단·승급 심사</span>' +
+        '<span class="exam-dday">' + dday(ev.date) + '</span>' +
+      '</div>' +
+      '<h3 class="exam-title">' + esc(ev.title) + '</h3>' +
+      '<p class="exam-meta">' + dateLabel + (ev.time ? ' · ' + esc(ev.time) : '') + (ev.place ? ' · ' + esc(ev.place) : '') + '</p>' +
+      '<div class="exam-rank">' +
+        '<span class="exam-rank-item"><small>현재</small><strong>' + esc(curRank) + '</strong></span>' +
+        '<span class="exam-rank-arrow" aria-hidden="true">→</span>' +
+        '<span class="exam-rank-item is-goal"><small>다음 목표</small><strong>' + esc(goalRank) + '</strong></span>' +
+        '<span class="exam-go">일정안내 보기 ›</span>' +
+      '</div>';
+    box.onclick = function () { goExamSchedule(ev.date); };
+    box.onkeydown = function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goExamSchedule(ev.date); }
+    };
   }
 
   function renderAttendance() {
@@ -725,15 +881,18 @@
     var dow = d.getDay();
     var isHoliday = d.getMonth() + 1 === 12 && day === 25;
     var text;
+    var adult = kidIsAdult(state.activeKid);
+    var wIn = adult ? '입관' : '등원';
+    var wOut = adult ? '퇴관' : '하원';
     if (isToday) {
-      if (att.status === 'in') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · 수련 중';
-      else if (att.status === 'out') text = '<b>오늘 출석</b> · ' + att.inTime + ' 등원 · ' + att.outTime + ' 하원';
-      else text = '<b>오늘</b> · 아직 등원 전 (' + kid.classTime + ' 수업)';
+      if (att.status === 'in') text = '<b>오늘 출석</b> · ' + att.inTime + ' ' + wIn + ' · 수련 중';
+      else if (att.status === 'out') text = '<b>오늘 출석</b> · ' + att.inTime + ' ' + wIn + ' · ' + att.outTime + ' ' + wOut;
+      else text = '<b>오늘</b> · ' + (adult ? '아직 출석 전' : '아직 등원 전') + ' (' + kid.classTime + ' 수업)';
     } else if (realMode) {
       var lg = (dbAttendance[state.activeKid] || {})[isoDate(now).slice(0, 8) + pad(day)];
       if (lg) {
         if (lg.status === 'absent') text = '<b>결석</b> · 사범님 확인 완료';
-        else text = '<b>출석</b>' + (lg.inTime ? ' · ' + lg.inTime + ' 등원' : '') + (lg.outTime ? ' · ' + lg.outTime + ' 하원' : '');
+        else text = '<b>출석</b>' + (lg.inTime ? ' · ' + lg.inTime + ' ' + wIn : '') + (lg.outTime ? ' · ' + lg.outTime + ' ' + wOut : '');
       } else if (isHoliday) text = '<b>휴관</b> · 성탄절';
       else if (dow === 0) text = '<b>휴관</b> · 일요일';
       else if (d < now) text = '<b>기록 없음</b> · 출석 기록이 없습니다';
@@ -837,15 +996,96 @@
 
   function eventCardHTML(ev, showDate) {
     var d = parseISO(ev.date);
-    return '<article class="event-card">' +
+    return '<article class="event-card" data-ev-id="' + esc(ev.id || '') + '">' +
       '<div class="ev-date ' + ev.type + '"><strong>' + d.getDate() + '</strong><small>' + (d.getMonth() + 1) + '월 ' + WEEK[d.getDay()] + '</small></div>' +
       '<div class="ev-body">' +
-        '<div class="ev-chips"><span class="ev-chip ' + ev.type + '">' + EV_TYPE_LABEL[ev.type] + '</span><span class="ev-chip dday">' + dday(ev.date) + '</span></div>' +
+        '<div class="ev-chips"><span class="ev-chip ' + ev.type + '">' + EV_TYPE_LABEL[ev.type] + '</span><span class="ev-chip dday">' + dday(ev.date) + '</span>' +
+          (ev.entryFee > 0 ? '<span class="ev-chip fee">참가비 ' + esc(fmtFee(ev.entryFee)) + '</span>' : '') +
+          (ev.lunchOption ? '<span class="ev-chip lunch">🍱 도시락 신청</span>' : '') +
+        '</div>' +
         '<h3 class="ev-card-title">' + esc(ev.title) + '</h3>' +
         '<p class="ev-card-meta">' + esc(ev.time) + ' · ' + esc(ev.place) + '</p>' +
         '<p class="ev-card-desc">' + esc(ev.desc) + '</p>' +
+        eventApplyHTML(ev) +
       '</div>' +
     '</article>';
+  }
+
+  /* ----- 일정 참가 신청 (참가비 · 도시락) ----- */
+  function fmtFee(fee) { return Number(fee) > 0 ? Number(fee).toLocaleString('ko-KR') + '원' : '무료'; }
+  function appKey(sid, kidId) { return sid + ':' + kidId; }
+  function scheduleAuthParams() {
+    var pinMode = !authSession && !!PIN_SESSION;
+    return { pinMode: pinMode, p_pin_name: pinMode ? PIN_SESSION.name : null, p_pin: pinMode ? PIN_SESSION.pin : null };
+  }
+  function eventApplyHTML(ev) {
+    if (!ev || !ev.allowApply || !ev.id) return '';
+    var kidId = state.activeKid;
+    var app = myApplications[appKey(ev.id, kidId)];
+    var feeRow = ev.entryFee > 0 ? '<span class="ev-fee">참가비 <b>' + esc(fmtFee(ev.entryFee)) + '</b></span>' : '';
+    if (app) {
+      return '<div class="ev-apply is-applied">' +
+        '<div class="ev-apply-head"><span class="ev-applied-badge">✓ 신청 완료</span>' +
+          '<span class="ev-applied-kid">' + esc(kidLineName(kidId)) + '</span></div>' +
+        '<div class="ev-apply-meta">' + feeRow + (app.lunch_requested ? '<span class="ev-lunch-on">🍱 도시락 신청</span>' : '') + '</div>' +
+        '<button type="button" class="btn-apply-cancel" data-apply-cancel="' + esc(ev.id) + '" data-apply-kid="' + esc(kidId) + '">신청 완료 · 취소</button>' +
+      '</div>';
+    }
+    return '<div class="ev-apply">' +
+      '<div class="ev-apply-meta">' + feeRow + (ev.lunchOption ? '<span class="ev-lunch-note">🍱 도시락 신청 받습니다</span>' : '') + '</div>' +
+      (ev.lunchOption ? '<label class="ev-lunch"><input type="checkbox" data-apply-lunch="' + esc(ev.id) + '"><span>🍱 도시락 신청합니다</span></label>' : '') +
+      '<button type="button" class="btn-apply" data-apply-go="' + esc(ev.id) + '" data-apply-kid="' + esc(kidId) + '">' + (isLoggedIn() ? '참가 신청' : '로그인 후 참가 신청') + '</button>' +
+    '</div>';
+  }
+  function applyToSchedule(sid, kidId, btn) {
+    if (!isLoggedIn()) { showToast('로그인 후 참가 신청할 수 있습니다'); return; }
+    if (!sb || !realMode) { showToast('실서버 연결 후 참가 신청할 수 있습니다'); return; }
+    var sidNum = Number(sid);
+    var box = btn && btn.closest ? btn.closest('.ev-apply') : null;
+    var chk = box ? box.querySelector('[data-apply-lunch]') : null;
+    var lunch = !!(chk && chk.checked);
+    var ap = scheduleAuthParams();
+    if (btn) btn.disabled = true;
+    rpcCall('apply_schedule', {
+      p_schedule_id: sidNum, p_student_id: kidId, p_note: null,
+      p_pin_name: ap.p_pin_name, p_pin: ap.p_pin, p_lunch_requested: lunch
+    }).then(function (res) {
+      var app = res && res.application ? res.application : null;
+      if (app) myApplications[appKey(sidNum, kidId)] = app;
+      showToast(kidLineName(kidId) + ' 참가 신청 완료' + (app && app.lunch_requested ? ' · 🍱 도시락 신청' : ''));
+      renderSchedule();
+      loadScheduleApplications();
+    }).catch(function (err) {
+      if (btn) btn.disabled = false;
+      showToast('신청에 실패했습니다: ' + ((err && err.message) || err));
+    });
+  }
+  function cancelScheduleApplication(sid, kidId) {
+    if (!isLoggedIn()) { showToast('로그인 후 신청을 취소할 수 있습니다'); return; }
+    if (!sb || !realMode) return;
+    var sidNum = Number(sid);
+    var ap = scheduleAuthParams();
+    rpcCall('cancel_schedule_application', {
+      p_schedule_id: sidNum, p_student_id: kidId, p_pin_name: ap.p_pin_name, p_pin: ap.p_pin
+    }).then(function () {
+      delete myApplications[appKey(sidNum, kidId)];
+      showToast(kidLineName(kidId) + ' 참가 신청을 취소했습니다');
+      renderSchedule();
+      loadScheduleApplications();
+    }).catch(function (err) {
+      showToast('취소에 실패했습니다: ' + ((err && err.message) || err));
+    });
+  }
+  function loadMyApplications() {
+    if (!sb || !realMode || !KID_ORDER.length || !isLoggedIn()) { myApplications = {}; return Promise.resolve(); }
+    var ap = scheduleAuthParams();
+    return rpcCall('my_schedule_applications', {
+      p_student_ids: KID_ORDER.slice(), p_pin_name: ap.p_pin_name, p_pin: ap.p_pin
+    }).then(function (rows) {
+      myApplications = {};
+      (rows || []).forEach(function (r) { myApplications[appKey(r.schedule_id, r.student_id)] = r; });
+      if (ui.tab === 'schedule') renderSchedule();
+    }).catch(function () { /* noop */ });
   }
 
   function renderSchedDayDetail() {
@@ -1674,7 +1914,7 @@
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderInquiries(); loadInquiries(); return; }
+    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); return; }
     renderAdminDemo();
   }
 
@@ -1684,6 +1924,7 @@
     return {
       id: r.id, name: r.name, grade: r.grade || '', clsName: r.class_name || '', classTime: r.class_time || '',
       initial: initialOf(r.name), rank: r.rank || '무급', student_pin: r.student_pin || '',
+      status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
       level: r.level || 1, stars: r.stars || 0,
       unlocked: Array.isArray(r.unlocked_gear) ? r.unlocked_gear : ['top'],
@@ -1710,6 +1951,11 @@
     var list = ADMIN.roster || [];
     var counts = { none: 0, in: 0, out: 0 };
     list.forEach(function (s) { var st = (s.today && s.today.status) || 'none'; if (counts[st] != null) counts[st]++; });
+    var adultDanCount = list.filter(function (s) {
+      return String(s.clsName || '').indexOf('성인') >= 0 && /단/.test(s.rank || '') && (s.status || 'active') === 'active';
+    }).length;
+    var apcEl = $('#adultPushCount');
+    if (apcEl) apcEl.textContent = adultDanCount ? '대상 ' + adultDanCount + '명' : '대상 없음';
     $('#adminSummary').innerHTML =
       '<div class="summary-tile"><strong>' + counts.none + '</strong><span>등원 전</span></div>' +
       '<div class="summary-tile t-in"><strong>' + counts.in + '</strong><span>수련 중</span></div>' +
@@ -1742,10 +1988,12 @@
       var reasonOpts = PRAISE_REASONS.map(function (r) {
         return '<option value="' + r + '"' + (ui.reason[id] === r ? ' selected' : '') + '>' + r + '</option>';
       }).join('');
+      var adultRow = isAdultFields(s.clsName, s.grade);
+      var rowSub = adultRow ? ('성인부 · ' + esc(s.rank) + ' · 관원 화면 연동') : (esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동');
       return '<article class="roster-card is-linked" data-kid="' + id + '">' +
         '<div class="roster-head">' +
           '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
-          '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + esc(s.clsName) + ' · ' + esc(s.grade) + ' · 학부모 화면 연동</small></span>' +
+          '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + rowSub + '</small></span>' +
           badge +
         '</div>' +
         '<div class="roster-meta">' +
@@ -1819,10 +2067,13 @@
     if (!name) { fail('관원 이름을 입력해 주세요'); $('#akName').focus(); return; }
     if (pin && !/^[0-9]{4}$/.test(pin)) { fail('간편번호는 숫자 4자리로 입력해 주세요'); $('#akPin').focus(); return; }
     if (!sb || !ADMIN.unlocked) { fail('서버 연결 후 사범님 모드에서 등록할 수 있습니다'); return; }
+    var klass = $('#akClass').value;
+    var gradeVal = ($('#akGrade').value || '').trim();
+    if (klass === '성인부' && !gradeVal) gradeVal = '성인부';
     var patch = {
       name: name,
-      grade: ($('#akGrade').value || '').trim(),
-      class_name: $('#akClass').value,
+      grade: gradeVal,
+      class_name: klass,
       class_time: ($('#akTime').value || '').trim(),
       rank: $('#akRank').value,
       parent_name: ($('#akParent').value || '').trim(),
@@ -1834,10 +2085,167 @@
     rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
       showToast('👏 ' + row.name + ' 등록 완료 · 간편번호 ' + row.student_pin);
       e.target.reset();
+      syncAddKidClassUI();
       return adminRefreshRoster();
     }).catch(function (err) {
       fail('등록 실패: ' + ((err && err.message) || err));
     }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  /* ----- 새 관원 등록: 성인부 선택 시 학년 자동·연락처 라벨 전환 ----- */
+  function syncAddKidClassUI() {
+    var sel = $('#akClass');
+    if (!sel) return;
+    var adult = sel.value === '성인부';
+    var grade = $('#akGrade');
+    var gradeLabel = $('#akGradeLabel');
+    var parentLabel = $('#akParentLabel');
+    var phoneLabel = $('#akPhoneLabel');
+    var time = $('#akTime');
+    if (gradeLabel) gradeLabel.innerHTML = adult ? '학년 <em>성인부 자동</em>' : '학년';
+    if (grade) {
+      if (adult) {
+        if (grade.value !== '성인부') grade.setAttribute('data-prev', grade.value || '');
+        grade.value = '성인부';
+        grade.placeholder = '성인부';
+      } else if (grade.value === '성인부') {
+        grade.value = grade.getAttribute('data-prev') || '';
+        grade.placeholder = '예) 초1';
+      }
+    }
+    if (parentLabel) parentLabel.innerHTML = adult ? '본인 이름 <em>선택</em>' : '학부모 이름 <em>선택</em>';
+    if (phoneLabel) phoneLabel.innerHTML = adult ? '연락처 <em>본인 또는 학부모</em>' : '학부모 연락처 <em>선택</em>';
+    if (time) time.placeholder = adult ? '예) 20:00 – 21:30' : '예) 16:00 – 17:00';
+  }
+
+  /* ----- 사범님 모드: 새 일정 등록 · 일정별 참가 신청 현황 ----- */
+  function syncAddSchedTypeUI() {
+    var type = $('#asType');
+    if (!type) return;
+    var closed = type.value === 'closed';
+    var aa = $('#asAllowApply'), lu = $('#asLunch');
+    if (aa) { if (closed) aa.checked = false; aa.disabled = closed; }
+    if (lu) { if (closed || (aa && !aa.checked)) lu.checked = false; lu.disabled = closed || !!(aa && !aa.checked); }
+  }
+
+  function handleAddSchedSubmit(e) {
+    e.preventDefault();
+    var msgEl = $('#addSchedMsg');
+    function fail(msg) { if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; } showToast(msg); }
+    if (msgEl) msgEl.hidden = true;
+    var title = ($('#asTitle').value || '').trim();
+    var date = ($('#asDate').value || '').trim();
+    var type = $('#asType').value;
+    var feeRaw = ($('#asFee').value || '').replace(/[^0-9]/g, '');
+    var fee = feeRaw ? parseInt(feeRaw, 10) : 0;
+    if (!title) { fail('대회명(일정명)을 입력해 주세요'); $('#asTitle').focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('일정 날짜를 선택해 주세요'); $('#asDate').focus(); return; }
+    if (fee > 10000000) { fail('참가비는 1,000만원 이하로 입력해 주세요'); $('#asFee').focus(); return; }
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 사범님 모드에서 등록할 수 있습니다'); return; }
+    var allowApply = $('#asAllowApply').checked && type !== 'closed';
+    var lunchOption = $('#asLunch').checked && allowApply;
+    var btn = e.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    rpcCall('instructor_add_schedule', {
+      p_pin: ADMIN.pin, p_title: title, p_event_date: date, p_event_type: type,
+      p_time_text: ($('#asTime').value || '').trim(),
+      p_place: ($('#asPlace').value || '').trim(),
+      p_description: ($('#asDesc').value || '').trim(),
+      p_allow_apply: allowApply, p_entry_fee: fee, p_lunch_option: lunchOption
+    }).then(function (row) {
+      showToast('일정 등록 완료 · ' + row.title);
+      e.target.reset();
+      if ($('#asAllowApply')) $('#asAllowApply').checked = true;
+      syncAddSchedTypeUI();
+      return loadNoticesFromDB();
+    }).then(function () {
+      return loadScheduleApplications();
+    }).catch(function (err) {
+      fail('일정 등록 실패: ' + ((err && err.message) || err));
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  function loadScheduleApplications() {
+    if (!sb || !ADMIN.pin || !ADMIN.unlocked) return Promise.resolve();
+    return rpcCall('instructor_schedule_applications', { p_pin: ADMIN.pin, p_schedule_id: null }).then(function (data) {
+      ADMIN.schedApps = Array.isArray(data) ? data : [];
+      renderScheduleApps();
+    }).catch(function () { /* noop */ });
+  }
+
+  function renderScheduleApps() {
+    var box = $('#scheduleAppsList');
+    if (!box) return;
+    var todayIso = isoDate(todayDate());
+    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.id && ev.allowApply && ev.date >= todayIso; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var apps = ADMIN.schedApps || [];
+    var by = {};
+    apps.forEach(function (a) { (by[a.schedule_id] = by[a.schedule_id] || []).push(a); });
+    var cntEl = $('#schedAppsCount');
+    if (cntEl) cntEl.textContent = apps.length ? '신청 ' + apps.length + '명' : '';
+    if (!evs.length) {
+      box.innerHTML = '<div class="log-empty">참가 신청을 받는 예정 일정이 없습니다. 위 “새 일정 등록”에서 일정을 만들고 “참가 신청 받기”를 체크해 주세요.</div>';
+      return;
+    }
+    box.innerHTML = evs.map(function (ev) {
+      var rows = (by[ev.id] || []).slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+      var lunchCnt = rows.filter(function (r) { return r.lunch_requested; }).length;
+      var feeSum = rows.length * (Number(ev.entryFee) || 0);
+      var d = parseISO(ev.date);
+      var head = '<div class="sag-head">' +
+        '<div class="sag-title"><strong>' + esc(ev.title) + '</strong>' +
+          '<small>' + d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate()) + ' (' + WEEK[d.getDay()] + ')' +
+          (ev.entryFee > 0 ? ' · 참가비 ' + esc(fmtFee(ev.entryFee)) : '') +
+          (ev.lunchOption ? ' · 🍱 도시락' : '') + '</small></div>' +
+        '<div class="sag-totals"><span>신청 <b>' + rows.length + '</b>명</span>' +
+          (ev.lunchOption ? '<span>🍱 <b>' + lunchCnt + '</b>개</span>' : '') +
+          (ev.entryFee > 0 ? '<span>참가비 합계 <b>' + feeSum.toLocaleString('ko-KR') + '원</b></span>' : '') + '</div>' +
+      '</div>';
+      var list = rows.length ? '<ul class="sag-rows">' + rows.map(function (r) {
+        var tel = String(r.phone || '').replace(/[^0-9+]/g, '');
+        return '<li class="sag-row">' +
+          '<div class="sag-who"><strong>' + esc(r.name) + '</strong>' +
+            '<span class="sag-tag">' + esc(r.class_name || '') + (r.rank ? ' · ' + esc(r.rank) : '') + '</span>' +
+            (r.lunch_requested ? '<span class="sag-lunch">🍱 도시락 신청</span>' : '') + '</div>' +
+          '<div class="sag-contact">' + (tel ? '<a href="tel:' + esc(tel) + '">' + esc(r.phone) + '</a>' : '연락처 없음') + '</div>' +
+          (r.note ? '<div class="sag-note">' + esc(r.note) + '</div>' : '') +
+        '</li>';
+      }).join('') + '</ul>' : '<div class="sag-empty">아직 신청자가 없습니다.</div>';
+      return '<div class="sag-group" data-sid="' + esc(ev.id) + '">' + head + list + '</div>';
+    }).join('');
+  }
+
+  /* ----- 사범님 모드: 성인부 유단자 푸시 발송 (send-push · mode adult_dan) ----- */
+  function handleAdultPushSubmit(e) {
+    e.preventDefault();
+    var msgEl = $('#adultPushMsg');
+    function fail(msg) { if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; } showToast(msg); }
+    if (msgEl) msgEl.hidden = true;
+    var title = ($('#apTitle').value || '').trim();
+    var bodyText = ($('#apBody').value || '').trim();
+    if (!title) { fail('제목을 입력해 주세요'); $('#apTitle').focus(); return; }
+    if (!bodyText) { fail('내용을 입력해 주세요'); $('#apBody').focus(); return; }
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 사범님 모드에서 보낼 수 있습니다'); return; }
+    var btn = e.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    sb.functions.invoke('send-push', { body: { pin: ADMIN.pin, mode: 'adult_dan', title: title, body: bodyText } })
+      .then(function (res) {
+        if (res.error) {
+          var p = res.error.context && typeof res.error.context.json === 'function'
+            ? res.error.context.json().catch(function () { return null; })
+            : Promise.resolve(null);
+          return p.then(function (b) { throw new Error((b && b.error) || res.error.message || '발송에 실패했습니다.'); });
+        }
+        var d = res.data || {};
+        if (d.error) throw new Error(d.error);
+        if (!d.students) showToast('성인부 유단자 관원이 없어 보내지 않았습니다');
+        else if (!d.total) showToast('성인부 유단자 ' + d.students + '명 · 알림을 켠 기기가 없어 발송 0건');
+        else showToast('성인부 유단자에게 푸시 발송 · ' + d.sent + '/' + d.total + '대' + (d.removed ? ' · 만료 구독 ' + d.removed + '개 정리' : '') + (d.failed ? ' · 실패 ' + d.failed : ''));
+        e.target.reset();
+      })
+      .catch(function (err) { fail('푸시 발송 실패: ' + ((err && err.message) || err)); })
+      .then(function () { if (btn) btn.disabled = false; });
   }
 
   function loadInquiries() {
@@ -2001,10 +2409,11 @@
       var actMap = { 'in': 'in', 'out': 'out', 'undo-in': 'undo_in', 'undo-out': 'undo_out', 'reset-kid': 'reset' };
       var ro = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
       var nm = ro ? ro.name : '관원';
+      var screenWord = ro && isAdultFields(ro.clsName, ro.grade) ? '관원 화면' : '학부모 화면';
       var actTxt = act === 'in' ? ' 등원 처리' : act === 'out' ? ' 하원 처리' : act === 'undo-in' ? ' 등원 취소' : act === 'undo-out' ? ' 하원 취소' : ' 오늘 상태 초기화';
       rpcCall('instructor_attendance_set', { p_pin: ADMIN.pin, p_student_id: kidId, p_action: actMap[act] || act })
         .then(function () {
-          showToast(nm + actTxt + ' · 학부모 화면에 반영됩니다');
+          showToast(nm + actTxt + ' · ' + screenWord + '에 반영됩니다');
           if (act === 'in' || act === 'out') sendAttendancePush(kidId, act, nm);
           return adminRefreshRoster();
         })
@@ -2015,13 +2424,14 @@
     var k = KIDS[kidId];
     var a = state.attendance[kidId];
     var now = fmtNow();
+    var demoWord = kidIsAdult(kidId) ? '관원 화면' : '학부모 화면';
     var msg = '';
     if (act === 'in') {
       a.status = 'in'; a.inTime = now; a.outTime = null;
-      msg = k.name + ' 등원 처리 · 학부모 화면에 반영됐습니다';
+      msg = k.name + ' 등원 처리 · ' + demoWord + '에 반영됐습니다';
     } else if (act === 'out') {
       a.status = 'out'; a.outTime = now;
-      msg = k.name + ' 하원 처리 · 학부모 화면에 반영됐습니다';
+      msg = k.name + ' 하원 처리 · ' + demoWord + '에 반영됐습니다';
     } else if (act === 'undo-in') {
       a.status = 'none'; a.inTime = null; a.outTime = null;
       msg = k.name + ' 등원을 취소했습니다';
@@ -2372,7 +2782,12 @@
     return { id: 'n' + r.id, tag: r.tag || '안내', date: r.notice_date || '', title: r.title, body: body };
   }
   function mapEvent(r) {
-    return { date: r.event_date, type: r.event_type || 'event', title: r.title, time: r.time_text || '', place: r.place || '', desc: r.description || '' };
+    return {
+      id: r.id != null ? Number(r.id) : null,
+      date: r.event_date, type: r.event_type || 'event', title: r.title,
+      time: r.time_text || '', place: r.place || '', desc: r.description || '',
+      allowApply: !!r.allow_apply, entryFee: Number(r.entry_fee) || 0, lunchOption: !!r.lunch_option
+    };
   }
   function mapAlbum(r) {
     return {
@@ -2398,8 +2813,8 @@
 
   /* ----- 공지·일정·앨범 (누구나 읽는 공개 데이터) ----- */
   function loadNoticesFromDB() {
-    if (!sb) return;
-    sb.from('notices_schedules').select('*').eq('is_published', true).then(function (res) {
+    if (!sb) return Promise.resolve();
+    return sb.from('notices_schedules').select('*').eq('is_published', true).then(function (res) {
       if (res.error || !res.data) return;
       var notices = res.data.filter(function (r) { return r.kind === 'notice'; })
         .map(mapNotice).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
@@ -2408,8 +2823,10 @@
       if (notices.length) { NOTICES = notices; LIVE.notices = true; }
       EVENTS = events;
       syncHomeBanner();
+      renderAdultExamCard();
       if (ui.tab === 'schedule') renderSchedule();
       if (ui.tab === 'notice') renderNotices();
+      if (ui.tab === 'admin' && ADMIN.unlocked) renderScheduleApps();
     });
   }
   function loadAlbumFromDB() {
@@ -2489,17 +2906,28 @@
       if (authSession) {
         var meta = (authSession.user && authSession.user.user_metadata) || {};
         var nick = meta.full_name || meta.name || meta.nickname || meta.preferred_username || (authSession.user.email ? String(authSession.user.email).split('@')[0] : '학부모');
-        $('#authUserName').textContent = nick + ' 님';
-        $('#authUserAvatar').textContent = initialOf(nick);
-        $('#authUserSub').textContent = myChildren.length
-          ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
-          : '자녀를 처음 한 번만 연결해 주세요';
+        var adultsOnly = myChildren.length > 0 && myChildren.every(function (c) { return isAdultFields(c.clsName, c.grade); });
+        if (adultsOnly) {
+          var ac = myChildren[0];
+          $('#authUserName').textContent = ac.name + ' 관원님';
+          $('#authUserAvatar').textContent = ac.initial;
+          $('#authUserSub').textContent = '성인부 · ' + (ac.rank || '무급') + ' · 연결된 관원';
+        } else {
+          $('#authUserName').textContent = nick + ' 님';
+          $('#authUserAvatar').textContent = initialOf(nick);
+          $('#authUserSub').textContent = myChildren.length
+            ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
+            : '관원을 처음 한 번만 연결해 주세요';
+        }
       } else {
         var child = myChildren[0];
         var cname = child ? child.name : (PIN_SESSION.name || '관원');
-        $('#authUserName').textContent = cname + ' 어린이';
+        var adultLogin = child ? isAdultFields(child.clsName, child.grade) : false;
+        $('#authUserName').textContent = adultLogin ? cname + ' 관원님' : cname + ' 어린이';
         $('#authUserAvatar').textContent = child ? child.initial : initialOf(cname);
-        $('#authUserSub').textContent = '간편 로그인 · 이름 + 4자리 번호';
+        $('#authUserSub').textContent = adultLogin
+          ? ('성인부 · ' + (child.rank || '무급') + ' · 간편 로그인')
+          : '간편 로그인 · 이름 + 4자리 번호';
       }
     }
     if (!logged) PUSH.syncedFor = '';
@@ -2511,11 +2939,12 @@
     var el = $('#homeModeNote');
     if (!el) return;
     if (realMode && PIN_SESSION && !authSession) {
-      el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+      var adult = kidIsAdult(state.activeKid);
+      el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 사범님이 ' + (adult ? '출석을' : '등원·하원을') + ' 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else if (realMode) {
       el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else {
-      el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 아이의 등·하원이 실시간으로 연결됩니다.</span>';
+      el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 관원의 등·하원이 실시간으로 연결됩니다.</span>';
     }
   }
   function handleMatchSubmit(e) {
@@ -2523,11 +2952,11 @@
     var msgEl = $('#matchMsg');
     var name = $('#matchName').value.trim();
     var phone = $('#matchPhone').value.trim();
-    if (!name || !phone) { msgEl.textContent = '자녀 이름과 학부모 연락처를 모두 입력해 주세요.'; msgEl.hidden = false; return; }
+    if (!name || !phone) { msgEl.textContent = '이름과 등록 연락처를 모두 입력해 주세요.'; msgEl.hidden = false; return; }
     msgEl.hidden = true;
     if (!sb) { msgEl.textContent = '서버에 연결할 수 없습니다.'; msgEl.hidden = false; return; }
     rpcCall('parent_match_student', { p_child_name: name, p_phone: phone }).then(function (data) {
-      if (!data || !data.length) throw new Error('일치하는 관원을 찾지 못했습니다. 이름과 학부모 연락처를 확인해 주세요.');
+      if (!data || !data.length) throw new Error('일치하는 관원을 찾지 못했습니다. 이름과 등록 연락처를 확인해 주세요.');
       showToast(name + ' 연결 완료!');
       $('#matchName').value = '';
       $('#matchPhone').value = '';
@@ -2566,7 +2995,7 @@
     e.preventDefault();
     var name = (($('#pinName') && $('#pinName').value) || '').trim();
     var pin = (($('#pinCode') && $('#pinCode').value) || '').replace(/\D/g, '');
-    if (!name) { pinMsgShow('아이 이름을 입력해 주세요.'); $('#pinName').focus(); return; }
+    if (!name) { pinMsgShow('관원 이름을 입력해 주세요.'); $('#pinName').focus(); return; }
     if (!/^\d{4}$/.test(pin)) { pinMsgShow('4자리 숫자 번호를 입력해 주세요.'); $('#pinCode').focus(); return; }
     pinMsgShow('');
     if (!sb) { pinMsgShow('서버에 연결할 수 없습니다.'); return; }
@@ -2580,7 +3009,8 @@
       startPinPolling();
       if ($('#pinCode')) $('#pinCode').value = '';
       pinMsgShow('');
-      showToast(data.student.name + ' 간편 로그인! 오늘의 등·하원을 확인하세요');
+      var stAdult = isAdultFields(data.student.class_name, data.student.grade);
+      showToast(data.student.name + (stAdult ? ' 관원님 간편 로그인! 오늘 출석과 승단 일정을 확인하세요' : ' 간편 로그인! 오늘의 등·하원을 확인하세요'));
     }).catch(function (err) {
       pinMsgShow((err && err.message) || '로그인에 실패했습니다.');
     }).then(function () { if (btn) btn.disabled = false; });
@@ -2594,6 +3024,7 @@
     if (ui.tab === 'album') renderAlbum();
     if (ui.tab === 'schedule') renderSchedule();
     if (ui.tab === 'notice') renderNotices();
+    loadMyApplications();
   }
   function pinRefresh() {
     if (!sb || !PIN_SESSION) return Promise.resolve();
@@ -2626,6 +3057,7 @@
     realMode = false;
     myChildren = [];
     dbAttendance = {};
+    myApplications = {};
     refreshAll();
     if (ui.tab === 'mission') renderMission();
     if (ui.tab === 'album') renderAlbum();
@@ -2723,6 +3155,26 @@
     PUSH.syncedFor = key;
     pushSaveForChildren(PUSH.sub).catch(function () { PUSH.syncedFor = ''; });
   }
+  function pushLabels() {
+    if (kidIsAdult(state.activeKid)) {
+      return {
+        title: '도장 일정 · 출석 알림',
+        desc: '출석 처리와 승단·강습회 일정이 있으면 이 폰으로 알려드려요.',
+        onTitle: '도장 일정 · 출석 알림 켜짐',
+        onDesc: '출석 처리와 주요 일정이 있으면 이 폰으로 알려드려요.',
+        offDesc: '로그인하면 출석과 도장 일정을 이 폰으로 알려드려요.',
+        iosDesc: '아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요.'
+      };
+    }
+    return {
+      title: '등·하원 폰 알림',
+      desc: '등원·하원이 처리되면 이 폰으로 바로 알려드려요.',
+      onTitle: '등·하원 폰 알림 켜짐',
+      onDesc: '등원·하원이 처리되면 이 폰으로 바로 알려드려요.',
+      offDesc: '로그인하면 등원·하원 때 이 폰으로 바로 알려드려요.',
+      iosDesc: '아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요.'
+    };
+  }
   function renderPushCard() {
     var card = $('#pushCard');
     if (!card) return;
@@ -2730,13 +3182,14 @@
     if (!title || !desc || !btn || !hint) return;
     pushSyncIfNeeded();
     var on = pushIsOn();
+    var L = pushLabels();
     hint.hidden = true; hint.innerHTML = '';
     btn.disabled = false;
     btn.classList.toggle('on', on);
     card.classList.toggle('on', on);
 
     if (!pushSupported()) {
-      title.textContent = '등·하원 폰 알림';
+      title.textContent = L.title;
       desc.textContent = '이 브라우저는 웹 알림을 지원하지 않아요.';
       btn.textContent = '지원 안 함';
       btn.disabled = true;
@@ -2745,27 +3198,27 @@
     if (pushIsIOS() && !pushIsStandalone()) {
       card.classList.remove('on');
       btn.classList.remove('on');
-      title.textContent = '등·하원 폰 알림 (아이폰)';
-      desc.textContent = '아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요.';
+      title.textContent = L.title + ' (아이폰)';
+      desc.textContent = L.iosDesc;
       btn.textContent = '켜는 방법';
       hint.hidden = false;
       hint.innerHTML = '사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b> → 홈 화면의 <b>진성검도관</b> 앱을 열고 <b>알림 켜기</b>를 눌러 주세요.';
       return;
     }
     if (on) {
-      title.textContent = '등·하원 폰 알림 켜짐';
-      desc.textContent = '등원·하원이 처리되면 이 폰으로 바로 알려드려요.';
+      title.textContent = L.onTitle;
+      desc.textContent = L.onDesc;
       btn.textContent = '알림 끄기';
       return;
     }
     if (!pushLoggedIn()) {
-      title.textContent = '등·하원 폰 알림';
-      desc.textContent = '로그인하면 등원·하원 때 이 폰으로 바로 알려드려요.';
+      title.textContent = L.title;
+      desc.textContent = L.offDesc;
       btn.textContent = '알림 켜기';
       return;
     }
     if (Notification.permission === 'denied') {
-      title.textContent = '등·하원 폰 알림';
+      title.textContent = L.title;
       desc.textContent = '브라우저에서 알림 권한이 꺼져 있어요.';
       btn.textContent = '알림 켜기';
       btn.disabled = true;
@@ -2773,8 +3226,8 @@
       hint.innerHTML = '주소창 옆 <b>자물쇠(사이트 설정)</b>에서 <b>알림</b>을 <b>허용</b>으로 바꾼 뒤 다시 열어 주세요.';
       return;
     }
-    title.textContent = '등·하원 폰 알림';
-    desc.textContent = '등원·하원이 처리되면 이 폰으로 바로 알려드려요.';
+    title.textContent = L.title;
+    desc.textContent = L.desc;
     btn.textContent = '알림 켜기';
   }
   function pushEnable() {
@@ -2811,7 +3264,7 @@
         });
       });
     }).then(function (saved) {
-      if (saved) showToast('등·하원 폰 알림을 켰어요');
+      if (saved) showToast(pushLabels().title + '을 켰어요');
     }).catch(function (e) {
       showToast('알림을 켜지 못했어요: ' + ((e && e.message) || '브라우저 오류'));
     }).then(function () {
@@ -2839,7 +3292,7 @@
       PUSH.syncedFor = '';
       PUSH.busy = false;
       renderPushCard();
-      showToast('등·하원 폰 알림을 껐어요');
+      showToast(pushLabels().title + '을 껐어요');
     });
   }
   function pushToggle() {
@@ -2895,6 +3348,7 @@
     if (ui.tab === 'mission') renderMission();
     if (ui.tab === 'album') renderAlbum();
     loadAttendanceLogs();
+    loadMyApplications();
     subscribeRealtime();
   }
   function applyAttendanceRows(rows) {
@@ -2935,6 +3389,7 @@
       applyRealChildren();
       setAuthUI();
       refreshAll();
+      loadMyApplications();
       return loadAttendanceLogs();
     });
   }
@@ -3002,6 +3457,26 @@
     if (pinFormEl) pinFormEl.addEventListener('submit', handlePinSubmit);
     var addKidForm = $('#addKidForm');
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
+    var akClassSel = $('#akClass');
+    if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
+    var addSchedForm = $('#addSchedForm');
+    if (addSchedForm) addSchedForm.addEventListener('submit', handleAddSchedSubmit);
+    var asType = $('#asType');
+    if (asType) asType.addEventListener('change', syncAddSchedTypeUI);
+    var asAllowApply = $('#asAllowApply');
+    if (asAllowApply) asAllowApply.addEventListener('change', syncAddSchedTypeUI);
+    var adultPushForm = $('#adultPushForm');
+    if (adultPushForm) adultPushForm.addEventListener('submit', handleAdultPushSubmit);
+
+    // 일정 카드 참가 신청 · 취소 (이벤트 위임)
+    var schedViewEl = $('#view-schedule');
+    if (schedViewEl) schedViewEl.addEventListener('click', function (e) {
+      var t = e.target;
+      while (t && t !== schedViewEl && !(t.getAttribute && (t.hasAttribute('data-apply-go') || t.hasAttribute('data-apply-cancel')))) t = t.parentNode;
+      if (!t || t === schedViewEl || !t.getAttribute) return;
+      if (t.hasAttribute('data-apply-go')) applyToSchedule(t.getAttribute('data-apply-go'), t.getAttribute('data-apply-kid'), t);
+      else if (t.hasAttribute('data-apply-cancel')) cancelScheduleApplication(t.getAttribute('data-apply-cancel'), t.getAttribute('data-apply-kid'));
+    });
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && PIN_SESSION && !authSession) pinRefresh();
     });
@@ -3071,6 +3546,8 @@
     PIN_SESSION = loadPinSession();
     KID_ORDER.forEach(function (id) { syncUnlocks(id); });
     bind();
+    syncAddKidClassUI();
+    syncAddSchedTypeUI();
     renderKidSwitch();
     renderHome();
     renderUploadKidOptions();

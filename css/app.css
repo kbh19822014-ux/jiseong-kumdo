@@ -849,3 +849,86 @@ ul{margin:0;padding:0;list-style:none}
 .push-hint{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:11px;line-height:1.55;color:var(--muted);font-weight:600}
 .push-hint[hidden]{display:none}
 .push-hint b{color:var(--navy)}
+
+/* =========================================================
+   성인부 모드 · 다음 승단 심사 카드 · 일정 참가 신청 (추가)
+   ========================================================= */
+.adult-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;position:relative;z-index:1}
+.adult-stats > div{background:#F5F8FC;border-radius:13px;padding:9px 6px;text-align:center;border:1px solid #E6EDF6}
+.adult-stats strong{display:block;font-family:var(--serif);font-size:19px;font-weight:900;color:var(--navy);line-height:1.2}
+.adult-stats strong span{font-family:var(--sans);font-size:10.5px;font-weight:800;color:var(--muted);margin-left:1px}
+.adult-stats small{font-size:10px;font-weight:700;color:var(--muted)}
+.adult-stats .is-goal{background:linear-gradient(150deg,#FFF6E1,#F7E7BE);border-color:#E7CF9B}
+.adult-stats .is-goal strong{color:#5E4409}
+
+.exam-card{position:relative;overflow:hidden;cursor:pointer;border-color:rgba(201,165,92,.45);background:linear-gradient(160deg,#FFFFFF 0%,#FFFBF2 100%)}
+.exam-card.is-empty{cursor:default;border-color:rgba(225,231,240,.85);background:var(--white)}
+.exam-card:focus-visible{outline:2px solid var(--navy-500);outline-offset:2px}
+.exam-card::after{content:"珍";position:absolute;right:-6px;bottom:-26px;font-family:var(--serif);font-size:96px;font-weight:900;color:rgba(15,35,66,.045);pointer-events:none;line-height:1}
+.exam-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1}
+.exam-eyebrow{font-size:10.5px;font-weight:800;letter-spacing:.14em;color:var(--gold-deep)}
+.exam-dday{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--navy);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:.02em}
+.exam-dday.is-none{background:#EEF1F6;color:#6A798F}
+.exam-title{position:relative;z-index:1;font-family:var(--serif);font-size:18px;font-weight:900;color:var(--navy);line-height:1.3;margin-top:8px;letter-spacing:-.01em}
+.exam-meta{position:relative;z-index:1;font-size:11.5px;color:var(--muted);font-weight:600;margin-top:4px}
+.exam-rank{position:relative;z-index:1;display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.exam-rank-item{display:inline-flex;align-items:baseline;gap:5px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:6px 10px}
+.exam-rank-item small{font-size:9.5px;font-weight:800;color:var(--muted)}
+.exam-rank-item strong{font-family:var(--serif);font-size:15px;font-weight:900;color:var(--navy)}
+.exam-rank-item.is-goal{background:linear-gradient(150deg,#FFF6E1,#F7E7BE);border-color:#E7CF9B}
+.exam-rank-item.is-goal strong{color:#5E4409}
+.exam-rank-arrow{font-weight:900;color:var(--gold-deep);font-size:15px}
+.exam-go{margin-left:auto;font-size:11.5px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+
+/* 일정 이벤트: 강습회 (workshop) */
+.lg-workshop{background:#3B7A6B}
+.cal-cell.has-event.ev-workshop .cal-num{background:#E1F1EC;color:#1F5E50}
+.ev-dot-workshop{background:#3B7A6B}
+.ev-date.workshop{background:#2F6F5F}
+.ev-date.workshop strong,.ev-date.workshop small{color:#fff}
+.ev-chip.workshop{background:#E1F1EC;color:#1F5E50}
+.ev-chip.fee{background:#FFF1D6;color:#7C5E22}
+.ev-chip.lunch{background:#F1F6E8;color:#3D6B1F}
+
+/* 참가 신청 블록 */
+.ev-apply{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:7px}
+.ev-apply-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:11.5px;font-weight:700;color:var(--navy-700)}
+.ev-fee b{color:var(--navy);font-weight:800}
+.ev-lunch-note,.ev-lunch-on{color:#3D6B1F;font-weight:800}
+.ev-lunch{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;color:var(--ink);background:#F6FAF0;border:1px solid #D9E8C6;border-radius:11px;padding:7px 10px;cursor:pointer}
+.ev-lunch input{width:16px;height:16px;accent-color:#3D6B1F}
+.btn-apply{align-self:flex-start;border:0;border-radius:11px;padding:9px 16px;font-family:var(--sans);font-size:12.5px;font-weight:800;color:#fff;background:var(--navy);box-shadow:0 5px 12px rgba(15,35,66,.2);cursor:pointer}
+.btn-apply:hover{background:var(--navy-700)}
+.btn-apply:disabled{background:#DDE4EE;color:#8A98AC;box-shadow:none;cursor:default}
+.ev-apply.is-applied{background:#F4FBF7;border:1px solid rgba(27,138,90,.3);border-radius:13px;padding:10px 12px;margin-top:10px;border-top:1px solid rgba(27,138,90,.3)}
+.ev-apply.is-applied .ev-apply-head{display:flex;align-items:center;gap:8px}
+.ev-applied-badge{font-size:12px;font-weight:800;color:#166A45}
+.ev-applied-kid{font-size:11.5px;font-weight:700;color:var(--muted)}
+.btn-apply-cancel{align-self:flex-start;border:1px solid #BFE3CF;background:#fff;color:#166A45;border-radius:10px;padding:6px 11px;font-family:var(--sans);font-size:11.5px;font-weight:800;cursor:pointer}
+.btn-apply-cancel:hover{background:#E8F5EE}
+
+/* 사범님 모드: 새 일정 등록 체크박스 · 신청 현황 */
+.sched-checks{display:flex;flex-wrap:wrap;gap:8px 14px;margin:2px 0 11px}
+.chk{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:var(--navy-700);background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:8px 11px;cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--navy)}
+.chk input:disabled{opacity:.45}
+.sched-apps-list{display:flex;flex-direction:column;gap:11px}
+.sag-group{border:1px solid var(--line);border-radius:14px;padding:11px 12px;background:#FAFBFE}
+.sag-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sag-title strong{display:block;font-size:13px;font-weight:800;color:var(--navy);line-height:1.35}
+.sag-title small{display:block;font-size:10.5px;color:var(--muted);font-weight:600;margin-top:1px}
+.sag-totals{display:flex;flex-wrap:wrap;gap:5px 8px;font-size:10.5px;font-weight:700;color:var(--navy-700)}
+.sag-totals span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px 8px;white-space:nowrap}
+.sag-totals b{color:var(--navy);font-weight:900}
+.sag-rows{margin-top:9px;display:flex;flex-direction:column;gap:6px}
+.sag-row{background:#fff;border:1px solid #E6EDF6;border-radius:11px;padding:8px 10px}
+.sag-who{display:flex;align-items:center;flex-wrap:wrap;gap:5px 7px}
+.sag-who strong{font-size:12.5px;font-weight:800;color:var(--navy)}
+.sag-tag{font-size:10px;font-weight:700;color:var(--muted);background:#EEF2F8;border-radius:999px;padding:2px 7px}
+.sag-lunch{font-size:10.5px;font-weight:800;color:#3D6B1F;background:#EEF6E3;border:1px solid #D9E8C6;border-radius:999px;padding:2px 8px}
+.sag-contact{font-size:11px;font-weight:700;margin-top:3px}
+.sag-contact a{color:var(--navy);text-decoration:underline}
+.sag-note{font-size:11px;color:var(--muted);margin-top:2px;white-space:pre-wrap}
+.sag-empty{font-size:11.5px;color:var(--muted);margin-top:8px;padding:8px 4px 2px}
+.admin-push-card{padding:14px 15px}
+.admin-push-card .seg-head{margin-bottom:12px}

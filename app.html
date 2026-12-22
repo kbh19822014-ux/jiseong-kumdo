@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>진성검도관 학부모 웹앱 — 등·하원 · 일정 · 미션·장비 · 수련앨범</title>
-<meta name="description" content="진성검도관 학부모 웹앱 — 카카오 로그인, 오늘의 등·하원 현황, 출석 캘린더, 도장 일정, 미션·장비 도감, 수련앨범, 사범님 모드.">
+<title>진성검도관 학부모·관원 웹앱 — 등·하원 · 일정 · 미션·장비 · 수련앨범</title>
+<meta name="description" content="진성검도관 학부모·관원 웹앱 — 카카오 로그인, 오늘의 등·하원 현황, 출석 캘린더, 도장 일정, 미션·장비 도감, 수련앨범, 사범님 모드.">
 <meta name="theme-color" content="#0F2342">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
@@ -28,7 +28,7 @@
         <span class="app-brand-mark"><img src="assets/jinseong-mark-white.png" alt=""></span>
         <span class="app-brand-text">
           <strong>진성검도관</strong>
-          <em>학부모 웹앱</em>
+          <em>학부모·관원 웹앱</em>
         </span>
       </a>
       <button class="icon-btn" id="bellBtn" type="button" aria-label="알림">
@@ -61,45 +61,48 @@
         <div class="auth-row auth-guest" id="authGuest">
           <span class="auth-kakao">K</span>
           <div class="auth-text">
-            <strong>학부모 로그인</strong>
-            <small>카카오로 로그인하면 우리 아이 등·하원·미션·앨범을 실시간으로 볼 수 있어요.</small>
+            <strong>학부모 · 관원 로그인</strong>
+            <small>카카오로 로그인하면 관원의 출석·일정·앨범을 실시간으로 볼 수 있어요.</small>
           </div>
           <button type="button" class="btn-kakao" id="kakaoLoginBtn">카카오로 로그인</button>
         </div>
         <div class="auth-pin" id="pinLoginBox">
           <button type="button" class="auth-pin-toggle" id="pinToggleBtn" aria-expanded="false" aria-controls="pinForm">
             <span class="pin-key" aria-hidden="true">#</span>
-            <span class="pin-toggle-text">카톡 없는 아이 · 이름 + 4자리 번호 로그인</span>
+            <span class="pin-toggle-text">카톡 없는 관원 · 이름 + 4자리 번호 로그인</span>
             <svg class="pin-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <form class="auth-match auth-pin-form" id="pinForm" hidden novalidate>
             <strong>이름 + 4자리 번호 <em>간편 로그인</em></strong>
-            <small>카카오 계정이 없는 아이도 이름과 사범님이 정해 준 4자리 번호로 로그인할 수 있어요.</small>
-            <input type="text" id="pinName" placeholder="이름 (예: 김도은)" autocomplete="off" maxlength="30">
+            <small>카카오 계정이 없는 관원도 이름과 사범님이 정해 준 4자리 번호로 로그인할 수 있어요.</small>
+            <input type="text" id="pinName" placeholder="관원 이름 (예: 김도은)" autocomplete="off" maxlength="30">
             <input type="password" id="pinCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 번호 (예: 2222)" autocomplete="off" aria-label="4자리 간편번호">
             <button type="submit" class="btn btn-navy btn-block">간편 로그인</button>
             <p class="auth-msg" id="pinMsg" hidden></p>
           </form>
         </div>
         <div class="auth-row" id="authUser" hidden>
-          <span class="kid-avatar" id="authUserAvatar">부</span>
+          <span class="kid-avatar" id="authUserAvatar">관</span>
           <div class="auth-text">
-            <strong id="authUserName">학부모 님</strong>
-            <small id="authUserSub">자녀 연결 완료</small>
+            <strong id="authUserName">로그인됨</strong>
+            <small id="authUserSub">연결 완료</small>
           </div>
           <button type="button" class="text-btn" id="logoutBtn">로그아웃</button>
         </div>
         <form class="auth-match" id="matchForm" hidden novalidate>
-          <strong>자녀 연결하기 <em>처음 1회</em></strong>
-          <small>자녀 이름과 학부모 연락처가 도장 명부와 일치하면 바로 연결됩니다.</small>
-          <input type="text" id="matchName" placeholder="자녀 이름 (예: 김도경)" autocomplete="off">
-          <input type="tel" id="matchPhone" placeholder="학부모 연락처 (예: 010-0000-0000)" autocomplete="off">
-          <button type="submit" class="btn btn-navy btn-block">자녀 연결하기</button>
+          <strong>관원 연결하기 <em>처음 1회</em></strong>
+          <small>본인 또는 자녀 이름과 등록 연락처가 도장 명부와 일치하면 바로 연결됩니다.</small>
+          <input type="text" id="matchName" placeholder="본인 또는 자녀 이름 (예: 김도경)" autocomplete="off">
+          <input type="tel" id="matchPhone" placeholder="등록 연락처 (예: 010-0000-0000)" autocomplete="off">
+          <button type="submit" class="btn btn-navy btn-block">관원 연결하기</button>
           <p class="auth-msg" id="matchMsg" hidden></p>
         </form>
       </article>
 
       <article class="card today-card" id="todayCard"></article>
+
+      <!-- 성인부 관원: 다음 승단·승급 심사 일정 카드 (자동 표시) -->
+      <article class="card exam-card" id="adultExamCard" hidden></article>
 
       <!-- ===== 등·하원 폰 알림 (PWA Web Push) ===== -->
       <article class="card push-card" id="pushCard">
@@ -185,6 +188,7 @@
           <div class="cal sched-cal" id="schedCalendar"></div>
           <div class="legend legend-ev">
             <span><i class="lg lg-exam"></i>심사</span>
+            <span><i class="lg lg-workshop"></i>강습회</span>
             <span><i class="lg lg-contest"></i>대회</span>
             <span><i class="lg lg-closed"></i>휴관</span>
             <span><i class="lg lg-event"></i>행사·특강</span>
@@ -322,16 +326,16 @@
           </div>
           <div class="field-row">
             <label class="field">
-              <span>학년</span>
-              <input type="text" id="akGrade" placeholder="예) 초1" autocomplete="off" maxlength="12">
-            </label>
-            <label class="field">
-              <span>반</span>
+              <span id="akClassLabel">부 구분</span>
               <select id="akClass">
                 <option value="유초등부">유초등부</option>
                 <option value="청소년부">청소년부</option>
                 <option value="성인부">성인부</option>
               </select>
+            </label>
+            <label class="field">
+              <span id="akGradeLabel">학년</span>
+              <input type="text" id="akGrade" placeholder="예) 초1" autocomplete="off" maxlength="12">
             </label>
           </div>
           <div class="field-row">
@@ -357,17 +361,100 @@
           </div>
           <div class="field-row">
             <label class="field">
-              <span>학부모 이름 <em>선택</em></span>
+              <span id="akParentLabel">학부모 이름 <em>선택</em></span>
               <input type="text" id="akParent" placeholder="예) 홍길동" autocomplete="off" maxlength="30">
             </label>
             <label class="field">
-              <span>학부모 연락처 <em>선택</em></span>
+              <span id="akPhoneLabel">학부모 연락처 <em>선택</em></span>
               <input type="tel" id="akPhone" placeholder="010-0000-0000" autocomplete="off" maxlength="20">
             </label>
           </div>
           <button type="submit" class="btn btn-navy btn-block">관원 등록</button>
           <p class="auth-msg" id="addKidMsg" hidden></p>
         </form>
+      </article>
+
+      <article class="card add-kid-card add-sched-card">
+        <div class="seg-head">
+          <h2>새 일정 등록</h2>
+          <span class="seg-sub">대회 · 심사 · 강습회 · 행사</span>
+        </div>
+        <form id="addSchedForm" class="add-kid-form" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>대회명 · 일정명 <em>필수</em></span>
+              <input type="text" id="asTitle" placeholder="예) 진성관 신년 한마음 대회" autocomplete="off" maxlength="80">
+            </label>
+            <label class="field">
+              <span>일자 <em>필수</em></span>
+              <input type="date" id="asDate">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>구분</span>
+              <select id="asType">
+                <option value="contest">대회</option>
+                <option value="exam">승단·승급심사</option>
+                <option value="workshop">강습회</option>
+                <option value="event">행사·특강</option>
+                <option value="closed">휴관</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>참가비 <em>원 · 0 이면 무료</em></span>
+              <input type="text" id="asFee" inputmode="numeric" placeholder="예) 30000" maxlength="9" autocomplete="off">
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>시간 <em>선택</em></span>
+              <input type="text" id="asTime" placeholder="예) 09:00 – 15:00" autocomplete="off" maxlength="40">
+            </label>
+            <label class="field">
+              <span>장소 <em>선택</em></span>
+              <input type="text" id="asPlace" placeholder="예) 광주 체육고등학교" autocomplete="off" maxlength="60">
+            </label>
+          </div>
+          <label class="field">
+            <span>안내 내용 <em>선택</em></span>
+            <textarea id="asDesc" rows="2" placeholder="예) 신청 마감 1월 12일 · 참가비는 당일 접수"></textarea>
+          </label>
+          <div class="sched-checks">
+            <label class="chk"><input type="checkbox" id="asAllowApply" checked><span>참가 신청 받기</span></label>
+            <label class="chk"><input type="checkbox" id="asLunch"><span>🍱 도시락 신청 받기</span></label>
+          </div>
+          <button type="submit" class="btn btn-navy btn-block">일정 등록</button>
+          <p class="auth-msg" id="addSchedMsg" hidden></p>
+        </form>
+      </article>
+
+      <article class="card schedule-apps-card">
+        <div class="seg-head">
+          <h2>일정별 참가 신청 현황</h2>
+          <span class="seg-sub" id="schedAppsCount"></span>
+        </div>
+        <div id="scheduleAppsList" class="sched-apps-list"></div>
+      </article>
+
+      <article class="card admin-push-card">
+        <div class="seg-head">
+          <h2>성인부 유단자에게 푸시 보내기</h2>
+          <span class="seg-sub" id="adultPushCount"></span>
+        </div>
+        <form id="adultPushForm" class="add-kid-form" novalidate>
+          <label class="field">
+            <span>제목 <em>필수</em></span>
+            <input type="text" id="apTitle" placeholder="예) 대한검도회 1월 승단심사 일정 안내" autocomplete="off" maxlength="60">
+          </label>
+          <label class="field">
+            <span>내용 <em>필수</em></span>
+            <textarea id="apBody" rows="3" placeholder="예) 1월 31일(토) 4단·5단 심판 강습회가 중앙연수원에서 있습니다." maxlength="300"></textarea>
+          </label>
+          <button type="submit" class="btn btn-navy btn-block">성인부 유단자에게 푸시 보내기</button>
+          <p class="auth-msg" id="adultPushMsg" hidden></p>
+        </form>
+        <p class="upload-hint">알림을 켠 <b>성인부 유단자(초단 이상)</b> 관원의 폰으로 바로 발송됩니다.<br>매월 1일·15일 대한검도회 강습회·승단 일정 자동 점검에서도 같은 알림이 전송됩니다.</p>
       </article>
 
       <div class="admin-tools">
