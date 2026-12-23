@@ -258,6 +258,25 @@ ul{margin:0;padding:0;list-style:none}
 .career-chips{display:flex;flex-wrap:wrap;gap:6px}
 .career-chips span{display:inline-block;padding:4px 11px;border-radius:999px;border:1px solid rgba(201,165,92,.45);background:rgba(201,165,92,.16);font-size:13px;font-weight:700;color:var(--gold-soft);white-space:nowrap}
 
+/* ---------- Award ---------- */
+.award{background:var(--white);position:relative;overflow:hidden}
+.award::before{content:"賞";position:absolute;left:-1.5%;top:-8%;font-family:var(--serif);font-size:380px;font-weight:900;line-height:1;color:rgba(15,35,66,.035);pointer-events:none}
+.award > .container{position:relative;z-index:1}
+.award-head{text-align:center;max-width:760px;margin:0 auto 46px}
+.award-mark{width:76px;height:76px;margin:0 auto 20px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 30%,#17325C,#0C1D38 72%);border:1px solid rgba(201,165,92,.65);box-shadow:0 12px 26px rgba(15,35,66,.18),inset 0 0 0 5px rgba(255,255,255,.05)}
+.award-mark svg{width:34px;height:34px;fill:none;stroke:var(--gold-soft);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.award-head .section-eyebrow{margin-bottom:14px;padding-left:.22em}
+.award-head .section-desc{margin:16px auto 0;max-width:640px;line-height:1.8}
+.award-gallery{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr);gap:22px;align-items:start;max-width:1040px;margin:0 auto}
+.award-shot{margin:0;position:relative;border-radius:18px;overflow:hidden;background:var(--white);border:1px solid rgba(201,165,92,.42);box-shadow:var(--shadow-sm);transition:transform .25s,box-shadow .25s}
+.award-shot:hover{transform:translateY(-4px);box-shadow:var(--shadow-md)}
+.award-shot img{display:block;width:100%;height:auto}
+.award-shot figcaption{display:flex;align-items:center;gap:9px;padding:12px 18px;font-size:12.5px;font-weight:700;letter-spacing:.02em;color:var(--navy-700);background:var(--white);border-top:1px solid var(--line)}
+.award-shot figcaption::before{content:"";width:6px;height:6px;flex:none;border-radius:1.5px;background:var(--gold);transform:rotate(45deg)}
+.award-cta{margin-top:34px;text-align:center}
+.award-ig{background:var(--navy);color:var(--white);box-shadow:0 12px 26px rgba(15,35,66,.2)}
+.award-ig:hover{background:var(--navy-700)}
+
 /* ---------- Classes ---------- */
 .classes{background:var(--paper)}
 .class-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
@@ -454,6 +473,8 @@ ul{margin:0;padding:0;list-style:none}
   .about-grid,.location-grid,.contact-grid{grid-template-columns:1fr}
   .class-grid{grid-template-columns:1fr;max-width:560px;margin-inline:auto}
   .instructor-grid{grid-template-columns:1fr;gap:36px}
+  .award-gallery{grid-template-columns:1fr;gap:18px;max-width:620px}
+  .award-head{margin-bottom:34px}
   .instructor-medallion{width:min(220px,62vw)}
   .medallion-rank{font-size:58px}
   .medallion-label{font-size:15px}
@@ -514,6 +535,13 @@ ul{margin:0;padding:0;list-style:none}
   .career-list li{grid-template-columns:1fr;gap:3px;padding:12px 14px}
   .career-body strong{font-size:14.5px}
   .career-chips span{font-size:12px;padding:3px 9px}
+  .award-head{margin-bottom:28px}
+  .award-mark{width:60px;height:60px;margin-bottom:14px}
+  .award-mark svg{width:27px;height:27px}
+  .award-shot{border-radius:14px}
+  .award-shot figcaption{padding:10px 14px;font-size:11.5px}
+  .award-cta{margin-top:24px}
+  .award-ig{width:100%;padding:14px 16px;font-size:14.5px;white-space:normal;word-break:keep-all}
   .class-card{padding:26px 22px}
   .van-strip{align-items:flex-start;padding:12px 14px;gap:11px}
   .van-icon{width:34px;height:34px}
