@@ -3314,6 +3314,7 @@
       ADMIN_SHUTTLE.live = res[1] || null;
       ADMIN_SHUTTLE.reqs = Array.isArray(res[2]) ? res[2] : [];
       renderAdminShuttle();
+      updateCoursePushHint();
     }).catch(function () { /* noop */ });
   }
   function rowShuttleDays(r) { return normalizeShuttleDays(r && r.shuttle_days); }
@@ -3615,8 +3616,8 @@
       if (meta) {
         sumEl.hidden = false;
         sumEl.innerHTML = '<span class="sh-course-sum-line">' + esc(courseSummaryText(meta)) + '</span>' +
-          '<span class="sh-course-sum-meta">🛣️ 왕복 약 ' + meta.totalKm.toFixed(1) + 'km · 약 ' + meta.totalMin + '분 · ' +
-          (meta.source === 'osrm' ? 'OSRM 실제 도로' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + ' · 정차 ' + SHUTTLE_ETA_DWELL_MIN + '분 포함</span>';
+          '<span class="sh-course-sum-meta">🛣️ 왕복 약 ' + meta.totalKm.toFixed(1) + 'km · 약 ' + meta.totalMin + '분 (이동 ' + meta.driveMin + '분 + 정차 ' + meta.dwellMin + '분) · ' +
+          (meta.source === 'osrm' ? 'OSRM 실제 도로' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + '</span>';
       } else {
         sumEl.hidden = true; sumEl.innerHTML = '';
       }
@@ -3756,7 +3757,7 @@
     if (ADMIN_SHUTTLE.courseDirty && rideIds !== curIds) ADMIN_SHUTTLE.courseDirty = false;
     if (!ADMIN_SHUTTLE.courseDirty) buildCourseFromRows();
     var sig = courseSig();
-    if (!force && box.getAttribute('data-sig') === sig) return;
+    if (!force && box.getAttribute('data-sig') === sig) { updateCoursePushHint(); return; }
     box.setAttribute('data-sig', sig);
     box.hidden = false;
     var list = ADMIN_SHUTTLE.course || [];
@@ -3998,10 +3999,12 @@
           return it;
         });
         var totalMin = ((arriveMin - departMin) % 1440 + 1440) % 1440;
+        var driveMin = legMin.reduce(function (a, b) { return a + b; }, 0);
+        var dwellMin = n * SHUTTLE_ETA_DWELL_MIN;
         ADMIN_SHUTTLE.startTime = minToHHMM(departMin);
         ADMIN_SHUTTLE.courseMeta = {
           arrive: minToHHMM(arriveMin), depart: minToHHMM(departMin),
-          source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, dwell: SHUTTLE_ETA_DWELL_MIN
+          source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, driveMin: driveMin, dwellMin: dwellMin, dwell: SHUTTLE_ETA_DWELL_MIN
         };
         ADMIN_SHUTTLE.course = sorted;
         ADMIN_SHUTTLE.courseDirty = true;
