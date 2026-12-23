@@ -39,11 +39,12 @@
   ];
   // 도장 도착 목표 프리셋 — “도착은 항상 수업 10분 전” (수업 시작 - 10분)
   var SHUTTLE_ARRIVE_SLOTS = [
-    { value: '1', label: '1부 16:00', arrive: '15:50' },
-    { value: '2', label: '2부 17:00', arrive: '16:50' },
-    { value: '3', label: '3부 18:00', arrive: '17:50' },
-    { value: '4', label: '4부 19:30', arrive: '19:20' }
+    { value: '1', label: '1부 16:00', arrive: '15:50', start: '16:00', end: '17:00' },
+    { value: '2', label: '2부 17:00', arrive: '16:50', start: '17:00', end: '18:00' },
+    { value: '3', label: '3부 18:00', arrive: '17:50', start: '18:00', end: '19:00' },
+    { value: '4', label: '4부 19:30', arrive: '19:20', start: '19:30', end: '21:00' }
   ];
+  var SHUTTLE_DIR_LABELS = { in: '등원', out: '하원' };
   var SHUTTLE_ETA_DWELL_MIN = 2;     // 정류장 정차 여유(분)
   var SHUTTLE_SAME_STOP_M = 50;     // 합승 정류장 판별: 두 관원 좌표 직선 50m 이내(또는 공백 제거한 장소명 동일)
   var SHUTTLE_FALLBACK_KMH = 25;    // OSRM 실패 시 거리 기반 추정 속도
@@ -73,7 +74,8 @@
     }).join('');
   }
   var DOJO_LAT = 35.197, DOJO_LNG = 126.890;
-  var shuttleStatus = {};   // studentId → 오늘 shuttle_daily 행
+  var shuttleStatus = {};   // studentId → 오늘 shuttle_daily 행 (등원 direction='in')
+  var shuttleOutStatus = {}; // studentId → 오늘 shuttle_daily 하원 행 (direction='out')
   var shuttleRequests = []; // 내 자녀들의 탑승 위치 · 시간 변경 신청 목록
   var SHUTTLE_GEO = {};     // '권역|장소' → { lat, lng } | null (장소 지오코딩 캐시)
   var SHUTTLE_GEO_ADDR = {}; // '장소|힌트' → { lat, lng, label, address, source } | null
@@ -81,6 +83,7 @@
   var ADMIN_SHUTTLE = { rows: [], live: null, tracking: false, watchId: null, wakeLock: null, lastSentAt: 0, sentLat: null, sentLng: null, lastSentAtText: '',
     reqs: [], course: [], courseDirty: false, startTime: '15:30', geocoding: false,
     arriveTime: '15:50', arriveClass: '1', notifyPush: true, courseMeta: null,
+    direction: 'in', part: 'all', departTime: '17:00', departClass: '1',
     geo: {}, courseMap: null, courseLine: null, courseRouteKey: '', courseRouteCache: {}, courseRouteSeq: 0 };
   var ADDKID_GEO = { lat: null, lng: null, label: '', query: '' };
 
@@ -1205,7 +1208,7 @@
     if (changed && ui.tab === 'home') renderHome();
   }
   function loadShuttleStatus() {
-    if (!sb || !realMode || !myChildren.length) { shuttleStatus = {}; return Promise.resolve(); }
+    if (!sb || !realMode || !myChildren.length) { shuttleStatus = {}; shuttleOutStatus = {}; return Promise.resolve(); }
     var ids = myChildren.map(function (c) { return c.id; });
     var pinMode = !authSession && !!PIN_SESSION;
     return rpcCall('get_shuttle_status', {
@@ -1215,8 +1218,13 @@
       p_pin: pinMode ? PIN_SESSION.pin : null
     }).then(function (rows) {
       var next = {};
-      (rows || []).forEach(function (r) { next[r.student_id] = r; });
+      var nextOut = {};
+      (rows || []).forEach(function (r) {
+        if (r && r.direction === 'out') nextOut[r.student_id] = r;
+        else next[r.student_id] = r;
+      });
       shuttleStatus = next;
+      shuttleOutStatus = nextOut;
       applyTempClassTimes();
       renderShuttleCard();
       loadShuttleRequests();
@@ -1651,12 +1659,18 @@
     }
     var courseEl = $('.sh-course', card);
     if (courseEl) {
-      if (boarding === 'ride' && todayRow && todayRow.stop_order != null && todayRow.eta_time) {
+      var inEta = (boarding === 'ride' && todayRow && todayRow.stop_order != null && todayRow.eta_time)
+        ? ('🚌 등원 예정 ' + todayRow.eta_time + (todayRow.stop_order != null ? ' (' + todayRow.stop_order + '번째 정류장)' : '')) : '';
+      var outSt = shuttleOutStatus[kidId];
+      var outRow = (outSt && outSt.ride_date === today) ? outSt : null;
+      var outEta = (outRow && outRow.stop_order != null && outRow.eta_time && outRow.boarding !== 'pickup' && outRow.boarding !== 'skip')
+        ? ('🏠 하원 예정 ' + outRow.eta_time + (outRow.stop_order != null ? ' (' + outRow.stop_order + '번째 하차)' : '')) : '';
+      if (inEta || outEta) {
         courseEl.hidden = false;
-        courseEl.textContent = '🚏 오늘 ' + todayRow.stop_order + '번째 정류장 · 오늘 예정 ' + todayRow.eta_time;
+        courseEl.innerHTML = [inEta, outEta].filter(Boolean).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('');
       } else {
         courseEl.hidden = true;
-        courseEl.textContent = '';
+        courseEl.innerHTML = '';
       }
     }
     var tempTimeEl = $('.sh-temp-time', card);
@@ -3663,6 +3677,50 @@
     var b = (r && r.boarding) || '';
     return !b && rowShuttleDays(r).indexOf(kstWeekday()) < 0;
   }
+  // "16:00 – 17:00" 같은 시각 문자열에서 첫 HH:MM 추출
+  function hhmmFromText(t) {
+    var m = String(t || '').match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+    if (!m) return null;
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59) return null;
+    return pad(h) + ':' + pad(mi);
+  }
+  // 관원이 어느 부(1~4부) 수업인지: ① class_time 시작 시각 ② 비어 있으면 고정 탑승 시간 직전의 부
+  function rowClassSlot(r) {
+    var t = hhmmFromText(r && r.class_time);
+    if (t) {
+      var tm = hhmmToMin(t);
+      for (var i = 0; i < SHUTTLE_ARRIVE_SLOTS.length; i++) if (SHUTTLE_ARRIVE_SLOTS[i].start === t) return SHUTTLE_ARRIVE_SLOTS[i].value;
+      for (var j = 0; j < SHUTTLE_ARRIVE_SLOTS.length; j++) {
+        var s = SHUTTLE_ARRIVE_SLOTS[j];
+        if (tm >= hhmmToMin(s.start) && tm < hhmmToMin(s.end)) return s.value;
+      }
+      var best = null, bd = Infinity;
+      SHUTTLE_ARRIVE_SLOTS.forEach(function (s) { var d = Math.abs(hhmmToMin(s.start) - tm); if (d < bd) { bd = d; best = s; } });
+      return (best && bd <= 90) ? best.value : null;
+    }
+    var st = hhmmFromText(r && r.shuttle_time);
+    if (st) {
+      var sm = hhmmToMin(st), pick = null;
+      SHUTTLE_ARRIVE_SLOTS.forEach(function (s) {
+        var diff = hhmmToMin(s.start) - sm;
+        if (diff >= 0 && diff <= 90 && (pick == null || diff < pick.diff)) pick = { value: s.value, diff: diff };
+      });
+      return pick ? pick.value : null;
+    }
+    return null;
+  }
+  function inCoursePart(r) {
+    if (ADMIN_SHUTTLE.part === 'all') return true;
+    return rowClassSlot(r) === ADMIN_SHUTTLE.part;
+  }
+  function rowCourseOrder(r, dir) {
+    var v = dir === 'out' ? r.out_stop_order : r.stop_order;
+    return v == null ? null : Number(v);
+  }
+  function rowCourseEta(r, dir) {
+    return String((dir === 'out' ? r.out_eta_time : r.eta_time) || '').trim();
+  }
   function renderAdminShuttle() {
     var box = $('#adminShuttleRoster');
     var dateEl = $('#adminShuttleDate');
@@ -3906,11 +3964,12 @@
     return blocks;
   }
   function buildCourseFromRows() {
+    var dir = ADMIN_SHUTTLE.direction || 'in';
     var rows = ADMIN_SHUTTLE.rows || [];
-    var ride = rows.filter(rowRidesToday);
+    var ride = rows.filter(function (r) { return rowRidesToday(r) && inCoursePart(r); });
     ride.sort(function (a, b) {
-      var ao = a.stop_order == null ? 9999 : Number(a.stop_order);
-      var bo = b.stop_order == null ? 9999 : Number(b.stop_order);
+      var ao = rowCourseOrder(a, dir); ao = ao == null ? 9999 : ao;
+      var bo = rowCourseOrder(b, dir); bo = bo == null ? 9999 : bo;
       if (ao !== bo) return ao - bo;
       // 오늘 코스에 저장되지 않은 관원은 고정 탑승 시간 오름차순(미입력은 뒤로)
       var at = String(a.shuttle_time || '').trim(), bt = String(b.shuttle_time || '').trim();
@@ -3931,16 +3990,17 @@
         lat = Number(r.stop_lat); lng = Number(r.stop_lng); src = 'stop';
       }
       var ok = lat != null && lng != null && !isNaN(lat) && !isNaN(lng);
+      var savedEta = rowCourseEta(r, dir);
       return {
         student_id: r.student_id, name: r.name, route: r.route || '', stop: r.stop || '',
-        eta_time: r.eta_time || r.shuttle_time || '', stop_order: r.stop_order == null ? null : Number(r.stop_order),
+        eta_time: savedEta || (dir === 'out' ? '' : (r.shuttle_time || '')), stop_order: rowCourseOrder(r, dir),
         shuttle_time: r.shuttle_time || '', shuttle_days: rowShuttleDays(r),
         lat: ok ? lat : null, lng: ok ? lng : null, exact: ok, geo_source: src
       };
     });
   }
   function courseSig() {
-    return JSON.stringify([ADMIN_SHUTTLE.startTime, ADMIN_SHUTTLE.arriveTime, ADMIN_SHUTTLE.arriveClass, (ADMIN_SHUTTLE.course || []).map(function (c) {
+    return JSON.stringify([ADMIN_SHUTTLE.direction, ADMIN_SHUTTLE.part, ADMIN_SHUTTLE.startTime, ADMIN_SHUTTLE.arriveTime, ADMIN_SHUTTLE.arriveClass, ADMIN_SHUTTLE.departTime, ADMIN_SHUTTLE.departClass, (ADMIN_SHUTTLE.course || []).map(function (c) {
       return [c.student_id, c.name, c.route, c.stop, c.eta_time || '', c.exact ? 1 : 0, c.lat == null ? '' : c.lat, c.lng == null ? '' : c.lng];
     })]);
   }
@@ -3956,10 +4016,15 @@
     var m = hhmmToMin(ADMIN_SHUTTLE.arriveTime || '15:50');
     return m == null ? hhmmToMin('15:50') : m;
   }
-  // 저장 전 DB(shuttle_daily) 예정 시각과 비교 — 실제로 바뀌거나 새로 잡힌 관원만
+  function departTargetMin() {
+    var m = hhmmToMin(ADMIN_SHUTTLE.departTime || '17:00');
+    return m == null ? hhmmToMin('17:00') : m;
+  }
+  // 저장 전 DB(shuttle_daily) 예정 시각과 비교 — 실제로 바뀌거나 새로 잡힌 관원만 (현재 방향 기준)
   function courseChangedList() {
+    var dir = ADMIN_SHUTTLE.direction || 'in';
     var oldMap = {};
-    (ADMIN_SHUTTLE.rows || []).forEach(function (r) { oldMap[r.student_id] = String(r.eta_time || '').trim(); });
+    (ADMIN_SHUTTLE.rows || []).forEach(function (r) { oldMap[r.student_id] = rowCourseEta(r, dir); });
     var out = [];
     (ADMIN_SHUTTLE.course || []).forEach(function (c, i) {
       var next = String(c.eta_time || '').trim();
@@ -3969,13 +4034,15 @@
     });
     return out;
   }
-  function shuttleEtaPushBody(ch) {
-    if (ch.old_eta) return '[' + ch.name + '] 오늘 도장 차량 예정 시간이 ' + ch.old_eta + ' → ' + ch.new_eta + '로 변경되었어요.';
-    return '[' + ch.name + '] 오늘 도장 차량 예정 시간이 ' + ch.new_eta + '로 배정되었어요.';
+  function shuttleEtaPushBody(ch, dir) {
+    var what = dir === 'out' ? '오늘 도장 하원 차량 예정 시간' : '오늘 도장 차량 예정 시간';
+    if (ch.old_eta) return '[' + ch.name + '] ' + what + '이 ' + ch.old_eta + ' → ' + ch.new_eta + '로 변경되었어요.';
+    return '[' + ch.name + '] ' + what + '이 ' + ch.new_eta + '로 변경되었어요.';
   }
   function sendShuttleEtaPushes(changed) {
     if (!sb || !sb.functions || !sb.functions.invoke || !changed || !changed.length) return Promise.resolve(null);
-    var items = changed.map(function (c) { return { student_id: c.student_id, body: shuttleEtaPushBody(c) }; });
+    var dir = ADMIN_SHUTTLE.direction || 'in';
+    var items = changed.map(function (c) { return { student_id: c.student_id, body: shuttleEtaPushBody(c, dir) }; });
     return sb.functions.invoke('send-push', { body: { pin: ADMIN.pin, mode: 'shuttle_eta', title: SHUTTLE_ETA_TITLE, items: items } })
       .then(function (res) {
         if (res && res.error) {
@@ -3997,11 +4064,13 @@
       if (b.idx.length > 1) parts.push(b.nums.join('·') + '번(' + b.names.join('·') + ') ' + b.eta);
       else parts.push(b.nums[0] + '번 ' + b.eta);
     });
-    parts.push('🏁 도장 도착 ' + meta.arrive + ' (수업 10분 전)');
+    if (meta.direction === 'out') parts.push('🏁 도장 복귀 ' + meta.returnTime);
+    else parts.push('🏁 도장 도착 ' + meta.arrive + ' (수업 10분 전)');
     return parts.join(' → ');
   }
   function updateCourseSummaryUI() {
     var meta = ADMIN_SHUTTLE.courseMeta;
+    var dir = ADMIN_SHUTTLE.direction || 'in';
     var sumEl = $('#shCourseSummary');
     if (sumEl) {
       if (meta) {
@@ -4016,8 +4085,10 @@
     }
     var info = $('#shCourseInfo');
     if (info) {
-      if (meta) info.textContent = '역산 완료 · ' + meta.depart + ' 출발 → ' + meta.arrive + ' 도착 · 확인 후 저장';
-      else info.textContent = '순서 ▲▼ 조정 · 예정 시간 입력 후 저장';
+      if (meta) info.textContent = (dir === 'out'
+        ? ('정방향 계산 완료 · ' + meta.depart + ' 출발 → ' + meta.returnTime + ' 복귀 · 확인 후 저장')
+        : ('역산 완료 · ' + meta.depart + ' 출발 → ' + meta.arrive + ' 도착 · 확인 후 저장'));
+      else info.textContent = '순서 ▲▼ 조정 · ' + (dir === 'out' ? '하차 ' : '') + '예정 시간 입력 후 저장';
     }
     updateCoursePushHint();
   }
@@ -4103,7 +4174,7 @@
     window.L.marker([DOJO_LAT, DOJO_LNG], {
       icon: window.L.divIcon({ className: 'sh-marker', html: '<div class="sh-pin sh-pin--dojo">🏯</div>', iconSize: [32, 32], iconAnchor: [16, 16] }),
       interactive: false, keyboard: false
-    }).addTo(map).bindTooltip('출발·도착 · 진성검도관', { permanent: true, direction: 'top', offset: [0, -16], className: 'sh-pickup-tip' });
+    }).addTo(map).bindTooltip((ADMIN_SHUTTLE.direction === 'out' ? '출발·복귀 · 진성검도관' : '출발·도착 · 진성검도관'), { permanent: true, direction: 'top', offset: [0, -16], className: 'sh-pickup-tip' });
     var latlngs = [[DOJO_LAT, DOJO_LNG]];
     // 같은 정류장(합승) 끼리는 마커·경로점을 하나로 묶는다 (배지: 1·2, 툴팁: 이름·장소·예정)
     courseStopBlocks(list).forEach(function (b) {
@@ -4146,10 +4217,48 @@
       if (n2) n2.textContent = (meta ? courseSummaryText(meta) + ' · ' : '') + '🛣️ 도로 경로를 불러오지 못해 직선(점선)으로 표시합니다 · 왕복 약 ' + straightKm(latlngs).toFixed(1) + 'km';
     });
   }
+  function coursePartLabel(part) {
+    var s = arriveSlotOf(part);
+    return s ? s.label : '';
+  }
+  function wireCourseToggles(box) {
+    $all('[data-course-dir]', box).forEach(function (b) {
+      b.addEventListener('click', function () { setCourseDirection(b.getAttribute('data-course-dir')); });
+    });
+    $all('[data-course-part]', box).forEach(function (b) {
+      b.addEventListener('click', function () { setCoursePart(b.getAttribute('data-course-part')); });
+    });
+  }
+  function applyPartTargets() {
+    var slot = arriveSlotOf(ADMIN_SHUTTLE.part);
+    if (!slot) return;
+    ADMIN_SHUTTLE.arriveClass = slot.value; ADMIN_SHUTTLE.arriveTime = slot.arrive;
+    ADMIN_SHUTTLE.departClass = slot.value; ADMIN_SHUTTLE.departTime = slot.end;
+  }
+  function setCourseDirection(dir) {
+    if (dir !== 'in' && dir !== 'out') return;
+    if (ADMIN_SHUTTLE.direction === dir) return;
+    ADMIN_SHUTTLE.direction = dir;
+    ADMIN_SHUTTLE.courseDirty = false;
+    ADMIN_SHUTTLE.courseMeta = null;
+    applyPartTargets();
+    renderAdminCourse(true);
+  }
+  function setCoursePart(part) {
+    if (ADMIN_SHUTTLE.part === part) return;
+    ADMIN_SHUTTLE.part = part;
+    ADMIN_SHUTTLE.courseDirty = false;
+    ADMIN_SHUTTLE.courseMeta = null;
+    applyPartTargets();
+    renderAdminCourse(true);
+  }
   function renderAdminCourse(force) {
     var box = $('#adminShuttleCourse');
     if (!box) return;
-    var rideIds = (ADMIN_SHUTTLE.rows || []).filter(rowRidesToday)
+    var dir = ADMIN_SHUTTLE.direction || 'in';
+    var isOut = dir === 'out';
+    var dirWord = SHUTTLE_DIR_LABELS[dir] || '등원';
+    var rideIds = (ADMIN_SHUTTLE.rows || []).filter(function (r) { return rowRidesToday(r) && inCoursePart(r); })
       .map(function (r) { return r.student_id; }).sort().join(',');
     var curIds = (ADMIN_SHUTTLE.course || []).map(function (c) { return c.student_id; }).sort().join(',');
     if (ADMIN_SHUTTLE.courseDirty && rideIds !== curIds) ADMIN_SHUTTLE.courseDirty = false;
@@ -4159,34 +4268,54 @@
     box.setAttribute('data-sig', sig);
     box.hidden = false;
     var list = ADMIN_SHUTTLE.course || [];
+    var partTxt = ADMIN_SHUTTLE.part === 'all' ? '' : (' · ' + coursePartLabel(ADMIN_SHUTTLE.part));
+    var dirSeg = '<div class="sh-course-dir" role="group" aria-label="등원·하원 코스">' +
+      '<button type="button" data-course-dir="in" class="' + (dir === 'in' ? 'on' : '') + '" aria-pressed="' + (dir === 'in' ? 'true' : 'false') + '">🚌 등원 코스</button>' +
+      '<button type="button" data-course-dir="out" class="' + (dir === 'out' ? 'on' : '') + '" aria-pressed="' + (dir === 'out' ? 'true' : 'false') + '">🏠 하원 코스</button>' +
+    '</div>';
+    var partSeg = '<div class="sh-course-parts" role="group" aria-label="수업 부 선택">' +
+      '<button type="button" data-course-part="all" class="' + (ADMIN_SHUTTLE.part === 'all' ? 'on' : '') + '" aria-pressed="' + (ADMIN_SHUTTLE.part === 'all' ? 'true' : 'false') + '">전체</button>' +
+      SHUTTLE_ARRIVE_SLOTS.map(function (s) {
+        return '<button type="button" data-course-part="' + s.value + '" class="' + (ADMIN_SHUTTLE.part === s.value ? 'on' : '') + '" aria-pressed="' + (ADMIN_SHUTTLE.part === s.value ? 'true' : 'false') + '">' + esc(s.label) + '</button>';
+      }).join('') +
+    '</div>';
     if (!list.length) {
       destroyAdminCourseMap();
       ADMIN_SHUTTLE.courseMeta = null;
-      box.innerHTML = '<div class="sh-course-head"><strong>🗺️ 오늘 차량 코스</strong><span class="sh-course-n">탑승 예정 관원이 없어요</span></div>';
+      box.innerHTML =
+        '<div class="sh-course-head">' +
+          '<strong>🗺️ 오늘 차량 코스 <span class="sh-course-n">0명</span></strong>' +
+          '<button type="button" class="btn-course-auto" id="shCourseAutoBtn">🪄 최단거리 자동 코스</button>' +
+        '</div>' + dirSeg + partSeg +
+        '<p class="sh-course-empty">' + dirWord + (ADMIN_SHUTTLE.part === 'all' ? '' : ' ' + coursePartLabel(ADMIN_SHUTTLE.part)) + ' 탑승 예정 관원이 없어요</p>';
+      wireCourseToggles(box);
+      var autoBtnE = $('#shCourseAutoBtn', box);
+      if (autoBtnE) autoBtnE.addEventListener('click', autoShortestCourse);
       return;
     }
     // 같은 정류장(합승) 블록 — 코스 목록에서 묶음 표시·칩·ETA 동기화·▲▼ 그룹 이동에 사용
     var blocks = courseStopBlocks(list);
     var blockNo = {}, blockOf = {};
     blocks.forEach(function (b, k) { b.idx.forEach(function (i) { blockNo[i] = k; blockOf[i] = b; }); });
-    var arriveVal = ADMIN_SHUTTLE.arriveTime || '15:50';
-    var classVal = ADMIN_SHUTTLE.arriveClass || 'custom';
+    var targetVal = isOut ? (ADMIN_SHUTTLE.departTime || '17:00') : (ADMIN_SHUTTLE.arriveTime || '15:50');
+    var classVal = isOut ? (ADMIN_SHUTTLE.departClass || 'custom') : (ADMIN_SHUTTLE.arriveClass || 'custom');
     var classOpts = SHUTTLE_ARRIVE_SLOTS.map(function (s) {
-      return '<option value="' + s.value + '"' + (classVal === s.value ? ' selected' : '') + '>' + s.label + ' (' + s.arrive + ' 도착)</option>';
+      return '<option value="' + s.value + '"' + (classVal === s.value ? ' selected' : '') + '>' + esc(s.label) + ' (' + (isOut ? s.end + ' 출발' : s.arrive + ' 도착') + ')</option>';
     }).join('') + '<option value="custom"' + (classVal === 'custom' ? ' selected' : '') + '>직접 입력</option>';
-    box.innerHTML =
-      '<div class="sh-course-head">' +
-        '<strong>🗺️ 오늘 차량 코스 <span class="sh-course-n">' + list.length + '명</span></strong>' +
-        '<button type="button" class="btn-course-auto" id="shCourseAutoBtn">🪄 최단거리 자동 코스</button>' +
-      '</div>' +
-      '<div class="sh-course-target">' +
-        '<label class="sh-course-arrive"><span>🏫 도장 도착 목표</span>' +
+    var controlsHtml =
+      '<div class="sh-course-controls sh-course-target" id="shCourseControls">' +
+        '<label class="sh-course-arrive"><span>' + (isOut ? '🏫 도장 출발' : '🏫 도장 도착 목표') + '</span>' +
           '<select id="shCourseClass" aria-label="수업 부 선택">' + classOpts + '</select>' +
-          '<input type="time" id="shCourseArrive" value="' + esc(arriveVal) + '" aria-label="도장 도착 목표 시각">' +
+          '<input type="time" id="shCourseArrive" value="' + esc(targetVal) + '" aria-label="' + (isOut ? '도장 출발 시각' : '도장 도착 목표 시각') + '">' +
         '</label>' +
         '<span class="sh-course-arrive-hint" id="shCourseArriveHint"></span>' +
-        '<label class="sh-course-start"><span>출발</span><input type="time" id="shCourseStart" value="' + esc(ADMIN_SHUTTLE.startTime || '15:30') + '" aria-label="코스 출발 시각"></label>' +
-      '</div>' +
+        (isOut ? '' : '<label class="sh-course-start"><span>출발</span><input type="time" id="shCourseStart" value="' + esc(ADMIN_SHUTTLE.startTime || '15:30') + '" aria-label="코스 출발 시각"></label>') +
+      '</div>';
+    box.innerHTML =
+      '<div class="sh-course-head">' +
+        '<strong>🗺️ 오늘 차량 코스 <span class="sh-course-n">' + dirWord + partTxt + ' · ' + list.length + '명</span></strong>' +
+        '<button type="button" class="btn-course-auto" id="shCourseAutoBtn">🪄 최단거리 자동 코스</button>' +
+      '</div>' + dirSeg + partSeg + controlsHtml +
       '<div class="sh-course-summary" id="shCourseSummary" hidden></div>' +
       '<div class="sh-course-list" id="shCourseList">' +
         list.map(function (c, i) {
@@ -4203,8 +4332,8 @@
               '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (blockNo[i] === 0 ? ' disabled' : '') + '>▲</button>' +
               '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (blockNo[i] === blocks.length - 1 ? ' disabled' : '') + '>▼</button>' +
             '</div>' +
-            '<label class="sh-course-eta"><span>예정</span>' +
-              '<input type="time" data-course-eta="' + i + '" value="' + esc(c.eta_time || '') + '" aria-label="' + esc(c.name) + ' 예정 시각">' +
+            '<label class="sh-course-eta"><span>' + (isOut ? '하차' : '예정') + '</span>' +
+              '<input type="time" data-course-eta="' + i + '" value="' + esc(c.eta_time || '') + '" aria-label="' + esc(c.name) + (isOut ? ' 하차 시각' : ' 예정 시각') + '">' +
             '</label>' +
           '</div>';
         }).join('') +
@@ -4218,27 +4347,42 @@
         '<span class="sh-course-pushhint" id="shCoursePushHint"></span>' +
       '</div>' +
       '<div class="sh-course-foot">' +
-        '<span class="sh-course-info" id="shCourseInfo">순서 ▲▼ 조정 · 예정 시간 입력 후 저장</span>' +
-        '<button type="button" class="btn btn-navy btn-sm" id="shCourseSaveBtn">오늘 코스 저장</button>' +
+        '<span class="sh-course-info" id="shCourseInfo">순서 ▲▼ 조정 · ' + (isOut ? '하차 ' : '') + '예정 시간 입력 후 저장</span>' +
+        '<button type="button" class="btn btn-navy btn-sm" id="shCourseSaveBtn">' + (isOut ? '오늘 하원 코스 저장' : '오늘 등원 코스 저장') + '</button>' +
       '</div>';
+    wireCourseToggles(box);
     var classSel = $('#shCourseClass', box);
     var arriveEl = $('#shCourseArrive', box);
     if (classSel) classSel.addEventListener('change', function () {
-      ADMIN_SHUTTLE.arriveClass = classSel.value;
       var slot = arriveSlotOf(classSel.value);
-      if (slot) { ADMIN_SHUTTLE.arriveTime = slot.arrive; if (arriveEl) arriveEl.value = slot.arrive; }
+      if (isOut) {
+        ADMIN_SHUTTLE.departClass = classSel.value;
+        if (slot) { ADMIN_SHUTTLE.departTime = slot.end; if (arriveEl) arriveEl.value = slot.end; }
+      } else {
+        ADMIN_SHUTTLE.arriveClass = classSel.value;
+        if (slot) { ADMIN_SHUTTLE.arriveTime = slot.arrive; if (arriveEl) arriveEl.value = slot.arrive; }
+      }
       ADMIN_SHUTTLE.courseMeta = null;
       box.setAttribute('data-sig', courseSig());
       updateArriveHintUI();
       updateCourseSummaryUI();
     });
     if (arriveEl) arriveEl.addEventListener('change', function () {
-      var v = arriveEl.value || '15:50';
-      if (hhmmToMin(v) == null) v = '15:50';
-      var slot = arriveSlotByTime(v);
-      ADMIN_SHUTTLE.arriveTime = v;
-      ADMIN_SHUTTLE.arriveClass = slot ? slot.value : 'custom';
-      if (classSel) classSel.value = ADMIN_SHUTTLE.arriveClass;
+      var def = isOut ? '17:00' : '15:50';
+      var v = arriveEl.value || def;
+      if (hhmmToMin(v) == null) v = def;
+      if (isOut) {
+        var slotO = null;
+        SHUTTLE_ARRIVE_SLOTS.forEach(function (s) { if (s.end === v) slotO = s; });
+        ADMIN_SHUTTLE.departTime = v;
+        ADMIN_SHUTTLE.departClass = slotO ? slotO.value : 'custom';
+        if (classSel) classSel.value = ADMIN_SHUTTLE.departClass;
+      } else {
+        var slot = arriveSlotByTime(v);
+        ADMIN_SHUTTLE.arriveTime = v;
+        ADMIN_SHUTTLE.arriveClass = slot ? slot.value : 'custom';
+        if (classSel) classSel.value = ADMIN_SHUTTLE.arriveClass;
+      }
       ADMIN_SHUTTLE.courseMeta = null;
       box.setAttribute('data-sig', courseSig());
       updateArriveHintUI();
@@ -4293,6 +4437,13 @@
   function updateArriveHintUI() {
     var el = $('#shCourseArriveHint');
     if (!el) return;
+    if ((ADMIN_SHUTTLE.direction || 'in') === 'out') {
+      var slotO = arriveSlotOf(ADMIN_SHUTTLE.departClass);
+      el.textContent = slotO
+        ? ('수업 종료 시각 · ' + slotO.label + ' 종료')
+        : ('목표 ' + (ADMIN_SHUTTLE.departTime || '17:00') + ' 출발 · 수업 시간 직접 선택');
+      return;
+    }
     var slot = arriveSlotOf(ADMIN_SHUTTLE.arriveClass);
     el.textContent = slot
       ? ('수업 10분 전 · ' + slot.label + ' 시작')
@@ -4321,9 +4472,11 @@
     if (!list0.length) { showToast('탑승 예정 관원이 없어요'); return; }
     if (ADMIN_SHUTTLE.geocoding) return;
     ADMIN_SHUTTLE.geocoding = true;
-    var arriveMin = arriveTargetMin();
-    var arriveTxt = minToHHMM(arriveMin);
-    ADMIN_SHUTTLE.arriveTime = arriveTxt;
+    var dir = ADMIN_SHUTTLE.direction || 'in';
+    var isOut = dir === 'out';
+    var targetMin = isOut ? departTargetMin() : arriveTargetMin();
+    var targetTxt = minToHHMM(targetMin);
+    if (isOut) ADMIN_SHUTTLE.departTime = targetTxt; else ADMIN_SHUTTLE.arriveTime = targetTxt;
     var autoBtn0 = $('#shCourseAutoBtn');
     if (autoBtn0) { autoBtn0.disabled = true; autoBtn0.textContent = '🪄 최단거리 계산 중…'; }
     var items = list0.slice();
@@ -4434,16 +4587,28 @@
         }
         return { source: 'fallback', legs: legs, distance: totalM };
       }).then(function (rt) {
-        // 5) 도착 목표 시각에서 거꾸로 역산 — 정류장 단위로만 이동 시간 + 정차 여유(2분)를 1회 계산
+        // 5) 등원: 도착 목표 시각에서 거꾸로 역산 / 하원: 도장 출발 시각에서 정방향 계산 — 정류장 단위 이동 + 정차 여유(2분) 1회
         var legMin = rt.legs.map(function (l) { return Math.max(1, Math.round((Number(l.duration) || 0) / 60)); });
         var etaMin = new Array(m);
-        var t = arriveMin;
-        for (var q = m - 1; q >= 0; q--) {
-          t -= legMin[q + 1];          // 정류장 q → 다음 정류장(또는 도장) 이동
-          etaMin[q] = t;
-          t -= SHUTTLE_ETA_DWELL_MIN;  // 정류장 정차 여유
+        var departMin, returnMin = null;
+        if (isOut) {
+          var t0 = targetMin;
+          departMin = targetMin;
+          for (var q0 = 0; q0 < m; q0++) {
+            t0 += legMin[q0];            // 이전 정류장(또는 도장) → 정류장 q0 이동
+            etaMin[q0] = t0;             // 하차 예정 시각
+            t0 += SHUTTLE_ETA_DWELL_MIN; // 정류장 정차 여유
+          }
+          returnMin = t0 + legMin[m];    // 마지막 정류장 → 도장 복귀
+        } else {
+          var t = targetMin;
+          for (var q = m - 1; q >= 0; q--) {
+            t -= legMin[q + 1];          // 정류장 q → 다음 정류장(또는 도장) 이동
+            etaMin[q] = t;
+            t -= SHUTTLE_ETA_DWELL_MIN;  // 정류장 정차 여유
+          }
+          departMin = t - legMin[0]; // 도장 → 1번 정류장 이동
         }
-        var departMin = t - legMin[0]; // 도장 → 1번 정류장 이동
         var sorted = [];
         order.forEach(function (stopIdx, pos) {
           var st = stops[stopIdx];
@@ -4459,8 +4624,12 @@
         var dwellMin = m * SHUTTLE_ETA_DWELL_MIN;
         var totalMin = driveMin + dwellMin;
         ADMIN_SHUTTLE.startTime = minToHHMM(departMin);
-        ADMIN_SHUTTLE.courseMeta = {
-          arrive: minToHHMM(arriveMin), depart: minToHHMM(departMin),
+        ADMIN_SHUTTLE.courseMeta = isOut ? {
+          direction: 'out', depart: minToHHMM(departMin), returnTime: minToHHMM(returnMin),
+          source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, driveMin: driveMin, dwellMin: dwellMin, dwell: SHUTTLE_ETA_DWELL_MIN,
+          stops: m, people: sorted.length
+        } : {
+          arrive: minToHHMM(targetMin), depart: minToHHMM(departMin),
           source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, driveMin: driveMin, dwellMin: dwellMin, dwell: SHUTTLE_ETA_DWELL_MIN,
           stops: m, people: sorted.length
         };
@@ -4470,7 +4639,10 @@
         renderAdminCourse(true);
         var lastEta = sorted.length ? sorted[sorted.length - 1].eta_time : '';
         var sharedN = sorted.length - m;
-        showToast('🪄 최단거리 코스 완성 · ' + sorted.length + '명 · 정류장 ' + m + '곳' + (sharedN > 0 ? ' (합승 ' + sharedN + '명)' : '') + ' · ' + minToHHMM(departMin) + ' 출발 → ' + lastEta + ' 마지막 픽업 → ' + minToHHMM(arriveMin) + ' 도착 (' + (rt.source === 'osrm' ? 'OSRM' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + ') · 확인 후 오늘 코스 저장');
+        var srcTxt = rt.source === 'osrm' ? 'OSRM' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h';
+        showToast(isOut
+          ? ('🪄 최단거리 하원 코스 완성 · ' + sorted.length + '명 · 정류장 ' + m + '곳' + (sharedN > 0 ? ' (합승 ' + sharedN + '명)' : '') + ' · ' + minToHHMM(departMin) + ' 출발 → ' + lastEta + ' 마지막 하차 → ' + minToHHMM(returnMin) + ' 도장 복귀 (' + srcTxt + ') · 확인 후 오늘 코스 저장')
+          : ('🪄 최단거리 코스 완성 · ' + sorted.length + '명 · 정류장 ' + m + '곳' + (sharedN > 0 ? ' (합승 ' + sharedN + '명)' : '') + ' · ' + minToHHMM(departMin) + ' 출발 → ' + lastEta + ' 마지막 픽업 → ' + minToHHMM(targetMin) + ' 도착 (' + srcTxt + ') · 확인 후 오늘 코스 저장'));
       });
     }).catch(function (e) {
       ADMIN_SHUTTLE.geocoding = false;
@@ -4481,6 +4653,9 @@
   }
   function saveAdminCourse() {
     if (!sb || !ADMIN.pin) return;
+    var dir = ADMIN_SHUTTLE.direction || 'in';
+    var isOut = dir === 'out';
+    var saveLabel = isOut ? '오늘 하원 코스 저장' : '오늘 등원 코스 저장';
     var list = ADMIN_SHUTTLE.course || [];
     if (!list.length) { showToast('저장할 코스가 없어요'); return; }
     var items = [];
@@ -4494,17 +4669,19 @@
         stop_lng: (c.exact && c.lng != null) ? c.lng : null
       });
     }
+    // 부 필터를 고른 경우 그 부 관원만 범위로 넘겨 — 다른 부 관원의 순번·예정 시각은 지우지 않는다
+    var scopeIds = ADMIN_SHUTTLE.part === 'all' ? null : (ADMIN_SHUTTLE.rows || []).filter(inCoursePart).map(function (r) { return r.student_id; });
     // 저장 전 DB(shuttle_daily) 예정 시각과 비교해 실제로 바뀐 관원만 뽑아 둔다
     var changed = courseChangedList();
     var willNotify = !!ADMIN_SHUTTLE.notifyPush && changed.length > 0;
     var btn = $('#shCourseSaveBtn');
     if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
-    rpcCall('instructor_save_shuttle_course', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso(), p_items: items })
+    rpcCall('instructor_save_shuttle_course', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso(), p_items: items, p_direction: dir, p_scope_ids: scopeIds })
       .then(function (res) {
         ADMIN_SHUTTLE.courseDirty = false;
         var sb2 = $('#shCourseSaveBtn');
-        if (sb2) { sb2.disabled = false; sb2.textContent = '오늘 코스 저장'; }
-        showToast('🚌 오늘 차량 코스 저장됨 · ' + ((res && res.count) ? res.count : items.length) + '명');
+        if (sb2) { sb2.disabled = false; sb2.textContent = saveLabel; }
+        showToast('🚌 오늘 ' + SHUTTLE_DIR_LABELS[dir] + ' 차량 코스 저장됨 · ' + ((res && res.count) ? res.count : items.length) + '명');
         return loadInstructorShuttle().then(function () {
           if (!willNotify) return null;
           return sendShuttleEtaPushes(changed).then(function (d) {
@@ -4518,7 +4695,7 @@
       })
       .catch(function (e) {
         showToast('코스를 저장하지 못했습니다: ' + ((e && e.message) || e));
-        if (btn) { btn.disabled = false; btn.textContent = '오늘 코스 저장'; }
+        if (btn) { btn.disabled = false; btn.textContent = saveLabel; }
       });
   }
   function postShuttleLocation(isRunning, lat, lng, silent) {
@@ -5979,6 +6156,7 @@
     dbAttendance = {};
     myApplications = {};
     shuttleStatus = {};
+    shuttleOutStatus = {};
     SHUTTLE_LIVE.data = null;
     refreshAll();
     if (ui.tab === 'mission') renderMission();

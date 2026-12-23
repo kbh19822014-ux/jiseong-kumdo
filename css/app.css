@@ -1025,7 +1025,8 @@ ul{margin:0;padding:0;list-style:none}
    차량 탑승 위치·시간 변경 신청 · 오늘 차량 코스 (추가)
    ========================================================= */
 /* 학부모 카드: 오늘 코스 배지 · 오늘만 임시 시간 */
-.sh-course{margin-top:5px;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:linear-gradient(100deg,#17325C,#0F2342);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:-.01em;box-shadow:0 5px 12px rgba(15,35,66,.2);position:relative;z-index:1}
+.sh-course{margin-top:5px;display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 5px;padding:5px 10px;border-radius:999px;background:linear-gradient(100deg,#17325C,#0F2342);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:-.01em;box-shadow:0 5px 12px rgba(15,35,66,.2);position:relative;z-index:1;max-width:100%;box-sizing:border-box}
+.sh-course span{white-space:nowrap}
 .sh-course[hidden]{display:none}
 .sh-temp-time{margin-top:5px;font-size:11.5px;font-weight:800;color:var(--gold-deep);line-height:1.4}
 .sh-temp-time[hidden]{display:none}
@@ -1095,8 +1096,8 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .sh-course-head strong{font-size:12.5px;font-weight:800;color:var(--navy);flex:1;min-width:110px}
 .sh-course-n{font-size:10.5px;font-weight:700;color:var(--muted)}
-.sh-course-start{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
-.sh-course-start input{border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none}
+.sh-course-start{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:10.5px;font-weight:800;color:var(--muted);white-space:normal;min-width:0;max-width:100%}
+.sh-course-start input{border:1.5px solid var(--line);border-radius:9px;background:#fff;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none;min-width:0;max-width:100%;box-sizing:border-box}
 .btn-course-auto{flex:none;border:0;border-radius:10px;padding:7px 10px;font-family:var(--sans);font-size:11px;font-weight:800;cursor:pointer;background:linear-gradient(100deg,#E2BF6C,#C0953F);color:#2E2105;box-shadow:0 4px 10px rgba(201,165,92,.3);white-space:nowrap}
 .btn-course-auto:hover{filter:brightness(.97)}
 .btn-course-auto:disabled{opacity:.65;cursor:default}
@@ -1115,11 +1116,23 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .sh-course-info{font-size:10.5px;font-weight:700;color:var(--muted);line-height:1.4;flex:1;min-width:120px}
 .sh-course-foot .btn{flex:none}
-.sh-course-target{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
-.sh-course-arrive{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--navy);white-space:nowrap}
-.sh-course-arrive select,.sh-course-arrive input{border:1.5px solid #C9D8EA;border-radius:9px;background:#F8FBFF;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none}
-.sh-course-arrive input{background:#fff;border-color:#E2BF6C}
-.sh-course-arrive-hint{font-size:10px;font-weight:700;color:#8A6A1F;background:#FBF3DE;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.sh-course-controls,.sh-course-target{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;min-width:0;max-width:100%}
+.sh-course-controls > *{min-width:0;max-width:100%}
+.sh-course-arrive{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:10.5px;font-weight:800;color:var(--navy);white-space:normal;flex:1 1 100%;min-width:0;max-width:100%}
+.sh-course-arrive > span{flex:none;white-space:nowrap}
+.sh-course-arrive select,.sh-course-arrive input{border:1.5px solid #C9D8EA;border-radius:9px;background:#F8FBFF;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none;min-width:0;max-width:100%;box-sizing:border-box}
+.sh-course-arrive select{flex:1 1 110px;width:auto}
+.sh-course-arrive input{flex:0 1 auto;background:#fff;border-color:#E2BF6C;width:auto}
+.sh-course-arrive-hint{font-size:10px;font-weight:700;color:#8A6A1F;background:#FBF3DE;border-radius:999px;padding:3px 8px;white-space:normal;max-width:100%;line-height:1.35}
+.sh-course-dir,.sh-course-parts{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap;min-width:0;max-width:100%}
+.sh-course-dir button,.sh-course-parts button{flex:1 1 auto;min-width:0;max-width:100%;border:1.5px solid #C9D8EA;border-radius:10px;background:#fff;padding:6px 8px;font-family:var(--sans);font-size:11px;font-weight:800;color:var(--navy);cursor:pointer;white-space:nowrap}
+.sh-course-dir button.on{background:linear-gradient(100deg,#17325C,#24508F);color:#fff;border-color:#17325C;box-shadow:0 4px 10px rgba(15,35,66,.18)}
+.sh-course-parts button{padding:5px 6px;font-size:10.5px;border-radius:999px;color:#3B5274;background:#fff}
+.sh-course-parts button.on{background:#E2BF6C;border-color:#C0953F;color:#2E2105}
+.sh-course-empty{margin:10px 0 2px;font-size:11.5px;font-weight:700;color:var(--muted);line-height:1.45}
+@media (max-width:420px){
+  .sh-course-arrive > span{flex:1 1 100%}
+}
 .sh-course-summary{margin-top:7px;padding:8px 10px;border-radius:11px;background:linear-gradient(100deg,#17325C,#24508F);color:#fff;display:flex;flex-direction:column;gap:2px;box-shadow:0 5px 12px rgba(15,35,66,.16)}
 .sh-course-summary[hidden]{display:none}
 .sh-course-sum-line{font-size:11.5px;font-weight:800;line-height:1.45;letter-spacing:-.01em}
