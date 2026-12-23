@@ -1320,3 +1320,6 @@ ul{margin:0;padding:0;list-style:none}
 .stats-extra b{font-size:14px;font-weight:900;color:var(--navy);margin:0 2px}
 .stats-extra small{color:var(--muted);font-weight:600}
 .stats-note{margin:8px 0 0;font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.45}
+/* 픽업 장소 입력칸 높이 고정 (flex column 안에서 늘어나지 않게) */
+.sh-stop-wrap input[type=text]{flex:none}
+.roster-shuttle .sh-stop-wrap input[type=text]{flex:none;width:100%;padding:6px 8px;font-size:11.5px}
