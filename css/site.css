@@ -399,6 +399,16 @@ ul{margin:0;padding:0;list-style:none}
 .form-result strong{display:block;color:#0F4A30;margin-bottom:2px}
 .form-result.is-error{background:#FBEEEE;border-color:#EFC9C9;color:#9C3333}
 
+/* ---------- Game banner (검도한판) ---------- */
+.game-banner{display:flex;align-items:center;justify-content:space-between;gap:28px;margin-top:30px;padding:30px 32px;border-radius:22px;background:linear-gradient(135deg,#17325C 0%,#0F2342 58%,#0C1D38 100%);border:1px solid rgba(201,165,92,.45);color:var(--white);box-shadow:0 20px 44px rgba(15,35,66,.22);position:relative;overflow:hidden}
+.game-banner::after{content:"";position:absolute;right:-70px;top:-80px;width:240px;height:240px;border-radius:50%;border:1px dashed rgba(235,218,181,.22);pointer-events:none}
+.game-banner-copy{min-width:0;position:relative;z-index:1}
+.game-eyebrow{font-size:11.5px;font-weight:800;letter-spacing:.2em;color:var(--gold-soft);margin-bottom:8px}
+.game-banner h3{font-family:var(--serif);font-size:24px;font-weight:900;line-height:1.3;letter-spacing:-.01em;color:var(--white)}
+.game-desc{margin-top:8px;font-size:14px;line-height:1.65;color:rgba(232,238,247,.82);word-break:keep-all}
+.game-banner-btn{flex:none;position:relative;z-index:1;white-space:nowrap;text-decoration:none}
+.game-banner-btn span{font-size:18px;line-height:1}
+
 /* ---------- Footer ---------- */
 .site-footer{background:var(--navy-900);color:rgba(232,238,247,.78);padding:52px 0 26px}
 .footer-grid{display:grid;grid-template-columns:auto 1fr auto;gap:40px;align-items:center}
@@ -526,6 +536,10 @@ ul{margin:0;padding:0;list-style:none}
   .field-row{grid-template-columns:1fr}
   .inquiry-form{padding:24px 20px}
   .contact-phone{padding:20px 22px}
+  .game-banner{flex-direction:column;align-items:stretch;gap:18px;padding:24px 20px;border-radius:18px}
+  .game-banner h3{font-size:20px}
+  .game-desc{font-size:13px}
+  .game-banner-btn{width:100%;justify-content:center;padding:14px 16px;font-size:14.5px;text-align:center;white-space:normal}
   .footer-bottom{flex-direction:column}
 }
 @media (prefers-reduced-motion:reduce){

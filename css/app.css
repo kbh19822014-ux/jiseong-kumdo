@@ -1500,3 +1500,22 @@ ul{margin:0;padding:0;list-style:none}
 .shuttle-pin-form input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:11px;background:#FAFBFE;padding:9px 12px;font-size:14px;font-weight:800;letter-spacing:.25em;text-align:center;outline:none}
 .shuttle-pin-form input:focus{border-color:var(--navy-500);background:#fff}
 .auth-msg.is-ok{color:#166A45;background:#E9F7EF}
+
+/* =========================================================
+   ⚔️ 검도한판 온라인 게임 바로가기 (2026-12-23)
+   ========================================================= */
+.mini-action--game{grid-column:1/-1;background:linear-gradient(135deg,#17325C 0%,#0F2342 60%,#0C1D38 100%);border-color:rgba(201,165,92,.5)}
+.mini-action--game .ma-icon{background:rgba(201,165,92,.2);border:1px solid rgba(201,165,92,.5);font-size:19px;line-height:1}
+.mini-action--game strong,.mini-action--game small{color:#fff}
+.mini-action--game small{color:var(--gold-soft)}
+.mini-action--game:hover{box-shadow:0 12px 26px rgba(15,35,66,.3)}
+.game-card{display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden;background:linear-gradient(135deg,#17325C 0%,#0F2342 60%,#0C1D38 100%);border:1px solid rgba(201,165,92,.5);color:#fff;transition:transform .15s,box-shadow .25s}
+.game-card:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(15,35,66,.28)}
+.game-card::after{content:"";position:absolute;right:-30px;top:-34px;width:130px;height:130px;border-radius:50%;border:1px dashed rgba(235,218,181,.24);pointer-events:none}
+.game-card-top{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
+.gc-icon{width:46px;height:46px;border-radius:14px;background:rgba(201,165,92,.2);border:1px solid rgba(201,165,92,.5);display:grid;place-items:center;font-size:22px;line-height:1;flex:none}
+.gc-body{min-width:0;flex:1;display:block}
+.gc-eyebrow{display:block;font-size:10px;font-weight:800;letter-spacing:.16em;color:var(--gold-soft);margin-bottom:2px}
+.gc-title{display:block;font-family:var(--serif);font-size:16.5px;font-weight:900;line-height:1.3;letter-spacing:-.01em;color:#fff}
+.gc-desc{display:block;font-size:11.5px;font-weight:600;color:#CBD8EC;line-height:1.45;margin-top:3px}
+.gc-go{display:flex;align-items:center;justify-content:center;gap:6px;position:relative;z-index:1;background:var(--gold);color:var(--navy);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:900;letter-spacing:-.01em;box-shadow:0 6px 14px rgba(0,0,0,.18)}

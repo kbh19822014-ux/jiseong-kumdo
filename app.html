@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261223t">
+<link rel="stylesheet" href="css/app.css?v=20261223u">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -231,6 +231,10 @@
           <span class="ma-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>
           <span><strong>다음 일정</strong><small id="homeNextSchedText">일정안내 보기</small></span>
         </button>
+        <a class="mini-action mini-action--game" href="https://playkendoippon.com/" target="_blank" rel="noopener noreferrer">
+          <span class="ma-icon" aria-hidden="true">⚔️</span>
+          <span><strong>⚔️ 검도한판 온라인 게임</strong><small>머리·손목·허리! 폰에서 바로 하는 3D 검도 대전 · 새 창에서 열기 ↗</small></span>
+        </a>
       </div>
 
       <p class="sim-note" id="homeModeNote"><i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 아이의 등·하원이 실시간으로 연결됩니다.</span></p>
@@ -290,6 +294,18 @@
         <span class="count-pill" id="gearCount">0/9</span>
       </div>
       <p class="view-desc">칭찬 스티커를 모아 검도 장비를 하나씩 해금하고 캐릭터에게 장착해 보세요. 장비 9단계를 모두 모으면 레벨업할 수 있습니다.</p>
+
+      <a class="card game-card" href="https://playkendoippon.com/" target="_blank" rel="noopener noreferrer">
+        <span class="game-card-top">
+          <span class="gc-icon" aria-hidden="true">⚔️</span>
+          <span class="gc-body">
+            <span class="gc-eyebrow">KUMDO ONLINE GAME</span>
+            <strong class="gc-title">⚔️ 검도한판 온라인 게임</strong>
+            <span class="gc-desc">머리·손목·허리! 폰에서 바로 하는 3D 검도 대전</span>
+          </span>
+        </span>
+        <span class="gc-go">새 창에서 열기 ↗</span>
+      </a>
 
       <div id="missionHero"></div>
       <div id="missionList"></div>
@@ -944,6 +960,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261223t"></script>
+<script src="js/app.js?v=20261223u"></script>
 </body>
 </html>
