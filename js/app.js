@@ -247,8 +247,10 @@
     logExpanded: false,
     reason: { dokyung: PRAISE_REASONS[0], doeun: PRAISE_REASONS[0] },
     levelUpFx: null,
-    adminSec: 'roster',
-    showInactive: false
+    adminSec: 'attend',
+    showInactive: false,
+    attendQuery: '', attendClass: '전체', attendStatus: '전체', attendView: 'time',
+    rosterQuery: '', rosterClass: '전체', rosterGender: '전체', rosterSort: 'name-asc'
   }; var levelFxTimer = null;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -2807,7 +2809,7 @@
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'roster'); return; }
+    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'attend'); return; }
     renderAdminDemo();
   }
 
@@ -2840,6 +2842,7 @@
       pending.map(function (r) {
         var adult = r.class_name === '성인부';
         var meta = '<span>구분 <b>' + (adult ? '🥋 성인부' : '🧒 유초등부') + '</b></span>' +
+          '<span>성별 <b>' + (r.gender ? esc(r.gender) : '미입력') + '</b></span>' +
           (r.grade && !adult ? '<span>학교·학년 <b>' + esc(r.grade) + '</b></span>' : '') +
           '<span>단·급수 <b>' + esc(r.belt || '무급') + '</b></span>' +
           (r.class_time ? '<span>시간대 <b>' + esc(r.class_time) + '</b></span>' : '') +
@@ -2854,6 +2857,7 @@
           '</div>' +
           '<div class="join-req-meta">' + meta + '</div>' +
           '<div class="join-req-fields">' +
+            '<label><span>성별</span><select data-jr-gender="' + esc(r.id) + '" aria-label="' + esc(r.name) + ' 승인 성별"><option value="">미입력</option><option value="남"' + (r.gender === '남' ? ' selected' : '') + '>♂ 남</option><option value="여"' + (r.gender === '여' ? ' selected' : '') + '>♀ 여</option></select></label>' +
             '<label><span>급수·단수</span><select data-jr-belt="' + esc(r.id) + '" aria-label="' + esc(r.name) + ' 승인 급수·단수">' + rankOpts(r.belt || '무급') + '</select></label>' +
             '<label><span>수업 시간</span><input type="text" data-jr-time="' + esc(r.id) + '" value="' + esc(r.class_time || '') + '" placeholder="' + (adult ? '예) 19:30 – 21:00' : '예) 16:00 – 17:00') + '" maxlength="30" autocomplete="off" aria-label="' + esc(r.name) + ' 승인 수업 시간"></label>' +
             (adult ? '' : '<label class="chk chk--shuttle"><input type="checkbox" data-jr-shuttle="' + esc(r.id) + '"><span>🚌 차량 이용</span></label>') +
@@ -2883,17 +2887,19 @@
     var beltEl = card ? card.querySelector('[data-jr-belt]') : null;
     var timeEl = card ? card.querySelector('[data-jr-time]') : null;
     var shEl = card ? card.querySelector('[data-jr-shuttle]') : null;
+    var gEl = card ? card.querySelector('[data-jr-gender]') : null;
     var belt = beltEl ? beltEl.value : (req.belt || '무급');
     var time = timeEl ? String(timeEl.value || '').trim() : (req.class_time || '');
     var shuttle = !!(shEl && shEl.checked);
+    var gender = gEl ? String(gEl.value || '').trim() : (req.gender || '');
     var msg = action === 'approve'
-      ? (req.name + ' 님을 ' + (req.class_name === '성인부' ? '성인부' : '유초등부') + ' 관원으로 승인할까요?\n급수·단수 ' + belt + (time ? ' · 수업 시간 ' + time : '') + (shuttle ? ' · 차량 이용' : '') + '\n승인하면 명부에 바로 등록되고 신청자 카톡 계정에 자동 연결됩니다.')
+      ? (req.name + ' 님을 ' + (req.class_name === '성인부' ? '성인부' : '유초등부') + ' 관원으로 승인할까요?\n급수·단수 ' + belt + (gender ? ' · 성별 ' + gender : '') + (time ? ' · 수업 시간 ' + time : '') + (shuttle ? ' · 차량 이용' : '') + '\n승인하면 명부에 바로 등록되고 신청자 카톡 계정에 자동 연결됩니다.')
       : (req.name + ' 님의 가입 신청을 반려할까요?');
     if (typeof window.confirm === 'function' && !window.confirm(msg)) return;
     if (btn) btn.disabled = true;
     rpcCall('instructor_review_join_request', {
       p_pin: ADMIN.pin, p_id: id, p_action: action,
-      p_belt: belt, p_class_time: time || null, p_shuttle_use: shuttle
+      p_belt: belt, p_class_time: time || null, p_shuttle_use: shuttle, p_gender: gender || null
     }).then(function (data) {
       if (action === 'approve') {
         var stu = data && data.student;
@@ -2922,6 +2928,8 @@
       shuttle_lat: (r.shuttle_lat != null && r.shuttle_lat !== '' && isFinite(Number(r.shuttle_lat))) ? Number(r.shuttle_lat) : null,
       shuttle_lng: (r.shuttle_lng != null && r.shuttle_lng !== '' && isFinite(Number(r.shuttle_lng))) ? Number(r.shuttle_lng) : null,
       parent_count: Number(r.parent_count || 0),
+      gender: (r.gender === '남' || r.gender === '여') ? r.gender : '',
+      created_at: r.created_at || '',
       is_active: r.is_active !== false,
       status: r.status || 'active',
       mission_points: r.mission_points || 0, lifetime_points: r.lifetime_points || 0,
@@ -2974,7 +2982,7 @@
     var tabs = $all('#adminSubtabs [data-admin-tab]');
     var secs = $all('#adminBody [data-admin-sec]');
     if (!tabs.length) return;
-    ui.adminSec = name || 'roster';
+    ui.adminSec = name || 'attend';
     tabs.forEach(function (b) {
       var on = b.getAttribute('data-admin-tab') === ui.adminSec;
       b.classList.toggle('on', on);
@@ -2988,7 +2996,7 @@
       }, 80);
     } else if (ui.adminSec === 'stats') {
       loadMonthlyStats(ADMIN.statsMonth || kstTodayIso().slice(0, 7));
-    } else if (ui.adminSec === 'roster' && ADMIN.unlocked && ADMIN.pin && sb) {
+    } else if ((ui.adminSec === 'attend' || ui.adminSec === 'roster') && ADMIN.unlocked && ADMIN.pin && sb) {
       loadJoinRequests();
     }
   }
@@ -3038,27 +3046,235 @@
       '</tbody></table>' +
       '<div class="stats-extra"><span>🚌 차량 이용 관원 <b>' + (s.shuttle_children || 0) + '명</b> <small>(유초등부)</small></span></div>';
   }
+  /* ----- 사범님 모드: 오늘 출석 · 관원 명부 공통 도우미 ----- */
+  function adminActiveRoster() { return (ADMIN.roster || []).filter(function (s) { return s.is_active !== false; }); }
+  function adminInactiveRoster() { return (ADMIN.roster || []).filter(function (s) { return s.is_active === false; }); }
+  function adminNameCmp(a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ko'); }
+  function adminTimeSort(t) {
+    var m = /(\d{1,2})\s*:\s*(\d{2})/.exec(String(t || ''));
+    if (!m) return 99999;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+  function adminTimeLabel(t) {
+    var s = String(t || '').trim();
+    if (!s) return '시간 미지정';
+    var min = adminTimeSort(s);
+    for (var i = 0; i < SHUTTLE_CLASS_TIMES.length; i++) {
+      if (adminTimeSort(SHUTTLE_CLASS_TIMES[i].value) === min) return SHUTTLE_CLASS_TIMES[i].label.replace(' - ', ' – ');
+    }
+    return s;
+  }
+  function adminGenderBadge(g) {
+    if (g !== '남' && g !== '여') return '';
+    return '<span class="gender-badge ' + (g === '남' ? 'is-m' : 'is-f') + '">' + (g === '남' ? '♂ 남' : '♀ 여') + '</span>';
+  }
+  function adminGenderMini(g) {
+    if (g !== '남' && g !== '여') return '';
+    return '<span class="gender-mini ' + (g === '남' ? 'is-m' : 'is-f') + '">' + g + '</span>';
+  }
+  function adminAttBadge(status) {
+    return status === 'in' ? '<span class="status-badge in">수련 중</span>' :
+           status === 'out' ? '<span class="status-badge out">하원 완료</span>' :
+           '<span class="status-badge none">등원 전</span>';
+  }
+  function adminAttActions(status, id) {
+    if (status === 'none') {
+      return { main: '<button type="button" class="btn btn-navy" data-act="in" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>등원 처리</button>', undo: '' };
+    }
+    if (status === 'in') {
+      return { main: '<button type="button" class="btn btn-green" data-act="out" data-kid="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>하원 처리</button>',
+        undo: '<button type="button" class="btn btn-ghost btn-sm" data-act="undo-in" data-kid="' + id + '">등원 취소</button>' };
+    }
+    return { main: '<button type="button" class="btn btn-outline-navy" data-act="undo-out" data-kid="' + id + '">하원 취소</button>',
+      undo: '<button type="button" class="btn btn-ghost btn-sm" data-act="reset-kid" data-kid="' + id + '">처음으로</button>' };
+  }
+  function attendCardHTML(s) {
+    var id = s.id;
+    var a = s.today || { status: 'none', inTime: null, outTime: null };
+    var adult = isAdultFields(s.clsName, s.grade);
+    var sub = (adult ? '🥋 성인부' : '🧒 유초등부') + (adult || !s.grade ? '' : ' · ' + esc(s.grade)) + ' · ⏰ ' + esc(s.classTime || '수업 시간 미입력');
+    var act = adminAttActions(a.status, id);
+    return '<article class="roster-card attend-card' + (a.status === 'in' ? ' is-in' : a.status === 'out' ? ' is-out' : '') + '" data-kid="' + id + '">' +
+      '<div class="roster-head">' +
+        '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
+        '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span>' + adminGenderMini(s.gender) + '</strong><small>' + sub + '</small></span>' +
+        adminAttBadge(a.status) +
+      '</div>' +
+      '<div class="roster-times">' +
+        '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
+        '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
+      '</div>' +
+      '<div class="roster-actions attend-actions">' +
+        act.main +
+        '<button type="button" class="btn btn-gold attend-sticker" data-att-give="' + id + '" aria-label="' + esc(s.name) + ' 칭찬 스티커 +1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>칭찬 +1</button>' +
+      '</div>' +
+      (act.undo ? '<div class="attend-undo">' + act.undo + '</div>' : '') +
+    '</article>';
+  }
+  function syncAttendControls() {
+    $all('#attendClassChips [data-att-class]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-att-class') === ui.attendClass); });
+    $all('#attendStatusChips [data-att-status]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-att-status') === ui.attendStatus); });
+    $all('.af-seg [data-att-view]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-att-view') === ui.attendView); });
+  }
+  function renderAttendSection(list) {
+    list = list || adminActiveRoster();
+    var counts = { none: 0, in: 0, out: 0 };
+    list.forEach(function (s) { var st = (s.today && s.today.status) || 'none'; if (counts[st] != null) counts[st]++; });
+    var sumEl = $('#adminSummary');
+    if (sumEl) sumEl.innerHTML =
+      '<div class="summary-tile"><strong>' + counts.none + '</strong><span>등원 전</span></div>' +
+      '<div class="summary-tile t-in"><strong>' + counts.in + '</strong><span>수련 중</span></div>' +
+      '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
+    syncAttendControls();
+    var box = $('#attendList');
+    if (!box) return;
+    var q = String(ui.attendQuery || '').trim().toLowerCase();
+    var rows = list.filter(function (s) {
+      var adult = isAdultFields(s.clsName, s.grade);
+      if (ui.attendClass === '유초등부' && adult) return false;
+      if (ui.attendClass === '성인부' && !adult) return false;
+      var st = (s.today && s.today.status) || 'none';
+      if (ui.attendStatus !== '전체' && st !== ui.attendStatus) return false;
+      if (q && String(s.name || '').toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    if (!rows.length) {
+      box.innerHTML = '<div class="log-empty">' + (list.length ? '조건에 맞는 관원이 없습니다. 검색어나 필터를 바꿔 보세요.' : '활성 관원이 없습니다. <b>➕ 관원 등록</b>에서 새 관원을 등록해 주세요.') + '</div>';
+      return;
+    }
+    var html = '';
+    if (ui.attendView === 'name') {
+      html = '<div class="roster attend-cards">' + rows.slice().sort(adminNameCmp).map(attendCardHTML).join('') + '</div>';
+    } else {
+      var groups = {}, order = [];
+      rows.forEach(function (s) {
+        var key = String(s.classTime || '').trim();
+        if (!groups[key]) { groups[key] = []; order.push(key); }
+        groups[key].push(s);
+      });
+      order.sort(function (a, b) { return (adminTimeSort(a) - adminTimeSort(b)) || String(a).localeCompare(String(b), 'ko'); });
+      html = order.map(function (k) {
+        var arr = groups[k].slice().sort(adminNameCmp);
+        return '<section class="attend-group">' +
+          '<div class="attend-group-head"><span class="agh-time">🕐 ' + esc(adminTimeLabel(k)) + '</span><span class="agh-cnt">' + arr.length + '명</span></div>' +
+          '<div class="roster attend-cards">' + arr.map(attendCardHTML).join('') + '</div>' +
+        '</section>';
+      }).join('');
+    }
+    box.innerHTML = html;
+    $all('[data-act]', box).forEach(function (b) {
+      b.addEventListener('click', function () { adminAction(b.getAttribute('data-act'), b.getAttribute('data-kid')); });
+    });
+    $all('[data-att-give]', box).forEach(function (b) {
+      b.addEventListener('click', function () { giveSticker(b.getAttribute('data-att-give'), PRAISE_REASONS[0]); });
+    });
+  }
+  function syncRosterControls() {
+    $all('#rosterClassChips [data-roster-class]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-roster-class') === ui.rosterClass); });
+    $all('#rosterGenderChips [data-roster-gender]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-roster-gender') === ui.rosterGender); });
+    var sortEl = $('#rosterSort'); if (sortEl) sortEl.value = ui.rosterSort;
+  }
+  function rosterSortCmp(sort) {
+    var rankIdx = function (r) { var i = RANK_OPTIONS.indexOf(r); return i < 0 ? -1 : i; };
+    var power = function (s) { return combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank); };
+    var gOrd = function (g, first) { if (g === '남') return first === 0 ? 0 : 1; if (g === '여') return first === 0 ? 1 : 0; return 2; };
+    switch (sort) {
+      case 'name-desc': return function (a, b) { return adminNameCmp(b, a); };
+      case 'recent': return function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')) || adminNameCmp(a, b); };
+      case 'rank': return function (a, b) { return rankIdx(b.rank) - rankIdx(a.rank) || adminNameCmp(a, b); };
+      case 'power': return function (a, b) { return power(b) - power(a) || adminNameCmp(a, b); };
+      case 'time': return function (a, b) { return adminTimeSort(a.classTime) - adminTimeSort(b.classTime) || adminNameCmp(a, b); };
+      case 'class-child': return function (a, b) { return (isAdultFields(a.clsName, a.grade) ? 1 : 0) - (isAdultFields(b.clsName, b.grade) ? 1 : 0) || adminNameCmp(a, b); };
+      case 'class-adult': return function (a, b) { return (isAdultFields(b.clsName, b.grade) ? 1 : 0) - (isAdultFields(a.clsName, a.grade) ? 1 : 0) || adminNameCmp(a, b); };
+      case 'gender-mf': return function (a, b) { return gOrd(a.gender, 0) - gOrd(b.gender, 0) || adminNameCmp(a, b); };
+      case 'gender-fm': return function (a, b) { return gOrd(a.gender, 1) - gOrd(b.gender, 1) || adminNameCmp(a, b); };
+      default: return adminNameCmp;
+    }
+  }
+  function rosterFiltered(list) {
+    var q = String(ui.rosterQuery || '').trim().toLowerCase();
+    var qd = q.replace(/\D/g, '');
+    return list.filter(function (s) {
+      var adult = isAdultFields(s.clsName, s.grade);
+      if (ui.rosterClass === '유초등부' && adult) return false;
+      if (ui.rosterClass === '성인부' && !adult) return false;
+      if (ui.rosterClass === '차량' && !s.shuttle_use) return false;
+      if (ui.rosterGender !== '전체' && (s.gender || '') !== ui.rosterGender) return false;
+      if (q) {
+        var hay = [s.name, s.clsName, s.grade, phoneFmt(s.parent_phone || ''), phoneFmt(s.student_phone || '')].join(' ').toLowerCase();
+        var hit = hay.indexOf(q) >= 0;
+        if (!hit && qd.length >= 2) {
+          hit = phoneDigits(s.parent_phone).indexOf(qd) >= 0 || phoneDigits(s.student_phone).indexOf(qd) >= 0;
+        }
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }
+  function saveStudentGender(kidId, gender) {
+    var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
+    if (!rs) return;
+    if (gender !== '남' && gender !== '여') return;
+    if ((rs.gender || '') === gender) { showToast(rs.name + ' 성별은 이미 ' + gender + '로 저장되어 있습니다'); return; }
+    rpcCall('instructor_update_student', { p_pin: ADMIN.pin, p_student_id: kidId, p_patch: {}, p_gender: gender })
+      .then(function () {
+        showToast(rs.name + ' 성별 저장 · ' + gender);
+        return adminRefreshRoster();
+      })
+      .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
+  }
+  function bindAdminFilters() {
+    var aq = $('#attendSearch');
+    if (aq) aq.addEventListener('input', function () { ui.attendQuery = aq.value; renderAttendSection(); });
+    $all('#attendClassChips [data-att-class]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.attendClass = b.getAttribute('data-att-class'); renderAttendSection(); });
+    });
+    $all('#attendStatusChips [data-att-status]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.attendStatus = b.getAttribute('data-att-status'); renderAttendSection(); });
+    });
+    $all('.af-seg [data-att-view]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.attendView = b.getAttribute('data-att-view'); renderAttendSection(); });
+    });
+    var rq = $('#rosterSearch');
+    if (rq) rq.addEventListener('input', function () { ui.rosterQuery = rq.value; renderRosterSection(); });
+    $all('#rosterClassChips [data-roster-class]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.rosterClass = b.getAttribute('data-roster-class'); renderRosterSection(); });
+    });
+    $all('#rosterGenderChips [data-roster-gender]').forEach(function (b) {
+      b.addEventListener('click', function () { ui.rosterGender = b.getAttribute('data-roster-gender'); renderRosterSection(); });
+    });
+    var rs = $('#rosterSort');
+    if (rs) rs.addEventListener('change', function () { ui.rosterSort = rs.value; renderRosterSection(); });
+  }
   function renderAdminReal() {
     var now = todayDate();
     $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
     var resetBtn = $('#resetAttendanceBtn');
     if (resetBtn) resetBtn.hidden = true;
-    var list = (ADMIN.roster || []).filter(function (s) { return s.is_active !== false; });
-    var inactiveList = (ADMIN.roster || []).filter(function (s) { return s.is_active === false; });
-    var counts = { none: 0, in: 0, out: 0 };
-    list.forEach(function (s) { var st = (s.today && s.today.status) || 'none'; if (counts[st] != null) counts[st]++; });
+    var list = adminActiveRoster();
+    var inactiveList = adminInactiveRoster();
     var adultDanCount = list.filter(function (s) {
       return String(s.clsName || '').indexOf('성인') >= 0 && /단/.test(s.rank || '') && (s.status || 'active') === 'active';
     }).length;
     var apcEl = $('#adultPushCount');
     if (apcEl) apcEl.textContent = adultDanCount ? '대상 ' + adultDanCount + '명' : '대상 없음';
-    $('#adminSummary').innerHTML =
-      '<div class="summary-tile"><strong>' + counts.none + '</strong><span>등원 전</span></div>' +
-      '<div class="summary-tile t-in"><strong>' + counts.in + '</strong><span>수련 중</span></div>' +
-      '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
-
+    renderAttendSection(list);
+    renderRosterSection(list, inactiveList);
+    renderAdminJoinReqs();
+    loadInstructorShuttle();
+  }
+  function renderRosterSection(list, inactiveList) {
+    list = list || adminActiveRoster();
+    inactiveList = inactiveList || adminInactiveRoster();
     var roster = $('#adminRoster');
-    var activeHtml = list.length ? list.map(function (s) {
+    if (!roster) return;
+    syncRosterControls();
+    var filtered = rosterFiltered(list).slice().sort(rosterSortCmp(ui.rosterSort));
+    var cntEl = $('#rosterCount');
+    var sortEl = $('#rosterSort');
+    var sortTxt = sortEl && sortEl.options[sortEl.selectedIndex] ? sortEl.options[sortEl.selectedIndex].text : '';
+    if (cntEl) cntEl.innerHTML = '전체 <b>' + list.length + '명</b> 중 <b>' + filtered.length + '명</b> 표시' + (sortTxt ? ' · ' + esc(sortTxt) : '');
+    var activeHtml = filtered.length ? filtered.map(function (s) {
       var id = s.id;
       var a = s.today || { status: 'none', inTime: null, outTime: null };
       var badge = a.status === 'in' ? '<span class="status-badge in">수련 중</span>' :
@@ -3119,10 +3335,18 @@
           '<button type="button" class="btn btn-ghost btn-sm" data-dan-save="' + id + '">승단 조건 저장</button>' +
         '</div>';
       }
+      var genderRow = '<div class="roster-gender">' +
+        '<span class="rg-label">성별</span>' +
+        '<div class="gender-seg" role="group" aria-label="' + esc(s.name) + ' 성별">' +
+          '<button type="button" class="gender-opt' + (s.gender === '남' ? ' on' : '') + '" data-gender-set="' + id + '" data-gender-val="남" aria-pressed="' + (s.gender === '남' ? 'true' : 'false') + '">♂ 남</button>' +
+          '<button type="button" class="gender-opt is-f' + (s.gender === '여' ? ' on' : '') + '" data-gender-set="' + id + '" data-gender-val="여" aria-pressed="' + (s.gender === '여' ? 'true' : 'false') + '">♀ 여</button>' +
+        '</div>' +
+        (s.gender ? '' : '<span class="rg-none">미입력 — 눌러서 저장</span>') +
+      '</div>';
       return '<article class="roster-card is-linked" data-kid="' + id + '">' +
         '<div class="roster-head">' +
           '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
-          '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + rowSub + '</small></span>' +
+          '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span>' + adminGenderBadge(s.gender) + '</strong><small>' + rowSub + '</small></span>' +
           badge +
         '</div>' +
         '<div class="roster-meta">' +
@@ -3131,6 +3355,7 @@
           '</label>' +
           '<div class="roster-sticker"><span>칭찬 스티커</span><strong>★ ' + s.mission_points + '</strong><small>Lv.' + s.level + ' ' + esc(levelName(s.level)) + ' · ⚡ ' + fmtNum(combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank)) + '</small></div>' +
         '</div>' +
+        genderRow +
         '<div class="roster-times">' +
           '<span>등원 <b>' + (a.inTime || '–') + '</b></span>' +
           '<span>하원 <b>' + (a.outTime || '–') + '</b></span>' +
@@ -3165,7 +3390,7 @@
           '<button type="button" class="btn btn-gold" data-give="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>+ 칭찬 스티커 주기</button>' +
         '</div>' +
       '</article>';
-    }).join('') : '<div class="log-empty">활성 관원이 없습니다. 휴원 관원을 복귀시키거나 새 관원을 등록해 주세요.</div>';
+    }).join('') : '<div class="log-empty">' + (list.length ? '조건에 맞는 관원이 없습니다. 검색어나 필터를 바꿔 보세요.' : '활성 관원이 없습니다. 휴원 관원을 복귀시키거나 ➕ 관원 등록에서 새 관원을 등록해 주세요.') + '</div>';
 
     var inactiveHtml = '';
     if (inactiveList.length) {
@@ -3177,7 +3402,7 @@
             return '<article class="roster-card is-inactive" data-kid="' + s.id + '">' +
               '<div class="roster-head">' +
                 '<span class="roster-avatar">' + esc(s.initial) + '</span>' +
-                '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span></strong><small>' + esc([s.clsName, s.grade].filter(Boolean).join(' · ')) + daysTxt + ' · ⚡ ' + fmtNum(combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank)) + '</small></span>' +
+                '<span class="roster-info"><strong>' + rankBadgeHTML(s.rank, 'is-sm') + '<span>' + esc(s.name) + '</span>' + adminGenderBadge(s.gender) + '</strong><small>' + esc([s.clsName, s.grade].filter(Boolean).join(' · ')) + daysTxt + ' · ⚡ ' + fmtNum(combatPowerCalc(s.lifetime_points, (s.unlocked || []).length, s.level, s.rank)) + '</small></span>' +
                 '<span class="status-badge none">⏸️ 휴원</span>' +
               '</div>' +
               '<div class="roster-manage">' +
@@ -3352,8 +3577,11 @@
         });
       });
     });
-    renderAdminJoinReqs();
-    loadInstructorShuttle();
+    $all('[data-gender-set]', roster).forEach(function (b) {
+      b.addEventListener('click', function () {
+        saveStudentGender(b.getAttribute('data-gender-set'), b.getAttribute('data-gender-val'));
+      });
+    });
   }
 
   /* ----- 사범님 모드: 관원 연락처(학부모/보호자 · 아이/관원) 저장 ----- */
@@ -4331,11 +4559,13 @@
     patch.shuttle_lat = null;
     patch.shuttle_lng = null;
     var btn = e.target.querySelector('button[type="submit"]');
+    var akG = document.querySelector('#addKidForm input[name="akGender"]:checked');
+    var akGender = akG ? akG.value : '';
     function submit(lat, lng) {
       patch.shuttle_lat = lat;
       patch.shuttle_lng = lng;
       if (btn) btn.disabled = true;
-      rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch }).then(function (row) {
+      rpcCall('instructor_add_student', { p_pin: ADMIN.pin, p_patch: patch, p_gender: akGender || null }).then(function (row) {
         showToast('👏 ' + row.name + ' 등록 완료 · 간편번호 ' + row.student_pin + (lat != null ? ' · 📍 지도 반영' : ''));
         e.target.reset();
         ADDKID_GEO = { lat: null, lng: null, label: '', query: '' };
@@ -4623,6 +4853,29 @@
       '<div class="summary-tile t-out"><strong>' + counts.out + '</strong><span>하원 완료</span></div>';
 
     var roster = $('#adminRoster');
+    var attendBox = $('#attendList');
+    if (attendBox) {
+      attendBox.innerHTML = KID_ORDER.map(function (id) {
+        var k = KIDS[id];
+        var a = state.attendance[id];
+        var act = adminAttActions(a.status, id);
+        return '<article class="roster-card attend-card" data-kid="' + id + '">' +
+          '<div class="roster-head"><span class="roster-avatar">' + k.initial + '</span>' +
+          '<span class="roster-info"><strong>' + badgeHTML(id, 'is-sm') + '<span>' + k.name + '</span></strong><small>' + k.clsName + ' · ' + k.grade + '</small></span>' + adminAttBadge(a.status) + '</div>' +
+          '<div class="roster-times"><span>등원 <b>' + (a.inTime || '–') + '</b></span><span>하원 <b>' + (a.outTime || '–') + '</b></span></div>' +
+          '<div class="roster-actions attend-actions">' + act.main +
+            '<button type="button" class="btn btn-gold attend-sticker" data-att-give="' + id + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/></svg>칭찬 +1</button>' +
+          '</div>' + (act.undo ? '<div class="attend-undo">' + act.undo + '</div>' : '') + '</article>';
+      }).join('');
+      $all('[data-act]', attendBox).forEach(function (b) {
+        b.addEventListener('click', function () { adminAction(b.getAttribute('data-act'), b.getAttribute('data-kid')); });
+      });
+      $all('[data-att-give]', attendBox).forEach(function (b) {
+        b.addEventListener('click', function () { giveSticker(b.getAttribute('data-att-give'), PRAISE_REASONS[0]); });
+      });
+    }
+    var rcEl = $('#rosterCount');
+    if (rcEl) rcEl.textContent = '체험 모드 · ' + KID_ORDER.length + '명';
     roster.innerHTML = KID_ORDER.map(function (id) {
       var k = KIDS[id];
       var a = state.attendance[id];
@@ -5420,7 +5673,7 @@
       card.innerHTML =
         '<span class="jsc-badge">⏳ 관장님 승인 대기 중</span>' +
         '<strong class="jsc-name">' + esc(latest.name) + ' · ' + (latest.class_name === '성인부' ? '🥋 성인부' : '🧒 유초등부') + (latest.grade && latest.class_name !== '성인부' ? ' · ' + esc(latest.grade) : '') + '</strong>' +
-        '<span class="jsc-sub">' + esc(phoneFmt(latest.phone)) + (latest.class_time ? ' · ' + esc(latest.class_time) : '') + (latest.desired_pin ? ' · 희망 출결번호 ' + esc(latest.desired_pin) : '') + (latest.created_at ? ' · 신청 ' + esc(latest.created_at) : '') + '</span>' +
+        '<span class="jsc-sub">' + esc(phoneFmt(latest.phone)) + (latest.gender ? ' · ' + esc(latest.gender) : '') + (latest.class_time ? ' · ' + esc(latest.class_time) : '') + (latest.desired_pin ? ' · 희망 출결번호 ' + esc(latest.desired_pin) : '') + (latest.created_at ? ' · 신청 ' + esc(latest.created_at) : '') + '</span>' +
         '<p class="jsc-note">관장님이 확인하고 승인하면 이 화면이 <b>자동으로 관원 홈</b>으로 바뀝니다. 기다리는 동안 화면을 새로고침해도 그대로 유지돼요.</p>';
       openBtn.hidden = true;
       form.hidden = true;
@@ -5485,6 +5738,8 @@
     var belt = adult ? (($('#joinBelt') && $('#joinBelt').value) || '무급') : '무급';
     var pin = (($('#joinPin') && $('#joinPin').value) || '').replace(/\D/g, '');
     var memo = (($('#joinMemo') && $('#joinMemo').value) || '').trim();
+    var jgEl = document.querySelector('#joinForm input[name="joinGender"]:checked');
+    var gender = jgEl ? jgEl.value : '';
     if (!name) { joinMsgShow(adult ? '이름을 입력해 주세요.' : '아이 이름을 입력해 주세요.'); $('#joinName').focus(); return; }
     if (phoneD.length < 9 || phoneD.length > 11) { joinMsgShow(adult ? '본인 연락처를 정확히 입력해 주세요.' : '학부모 연락처를 정확히 입력해 주세요.'); $('#joinPhone').focus(); return; }
     if (!adult && !grade) { joinMsgShow('학교와 학년을 입력해 주세요 (예: 일동초 4학년).'); $('#joinGrade').focus(); return; }
@@ -5495,7 +5750,7 @@
     rpcCall('submit_join_request', {
       p_name: name, p_class_name: cls, p_phone: phone,
       p_grade: adult ? null : grade, p_belt: belt, p_class_time: adult ? time : null,
-      p_desired_pin: pin || null, p_memo: memo || null
+      p_desired_pin: pin || null, p_memo: memo || null, p_gender: gender || null
     }).then(function (row) {
       showToast(row && row.updated ? '📝 등록 신청 내용을 새로 저장했어요! 관장님 승인을 기다려 주세요' : '📝 등록 신청을 보냈어요! 관장님 승인을 기다려 주세요');
       JOIN.open = false;
@@ -6004,6 +6259,8 @@
         if (latest.class_time && $('#joinTime')) $('#joinTime').value = latest.class_time;
         if (latest.belt && $('#joinBelt')) $('#joinBelt').value = latest.belt;
         if (latest.desired_pin && $('#joinPin')) $('#joinPin').value = latest.desired_pin;
+        var jgRad = document.querySelector('#joinForm input[name="joinGender"][value="' + (latest.gender || '') + '"]');
+        if (jgRad) jgRad.checked = true;
       }
       openJoinForm();
     });
@@ -6030,7 +6287,8 @@
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
     bindLoginModal();
     bindAdminSubtabs();
-    showAdminSec(ui.adminSec || 'roster');
+    showAdminSec(ui.adminSec || 'attend');
+    bindAdminFilters();
     var akClassSel = $('#akClass');
     if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
     var akRouteSel = $('#akShuttleRoute');
@@ -6173,7 +6431,7 @@
     startShuttleLivePolling();
     setInterval(function () {
       if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && !document.hidden) loadInstructorShuttle();
-      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && ui.adminSec === 'roster' && !document.hidden) loadJoinRequests();
+      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && (ui.adminSec === 'attend' || ui.adminSec === 'roster') && !document.hidden) loadJoinRequests();
     }, 10000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && ADMIN_SHUTTLE.tracking && !ADMIN_SHUTTLE.wakeLock) requestShuttleWakeLock();

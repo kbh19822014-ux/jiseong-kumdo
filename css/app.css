@@ -1403,3 +1403,69 @@ ul{margin:0;padding:0;list-style:none}
 .join-req-actions{display:flex;gap:7px;margin-top:10px}
 .join-req-actions .btn{flex:1}
 .join-req-recent{margin-top:10px;font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.5;border-top:1px dashed #EAD3A0;padding-top:8px}
+
+/* =========================================================
+   사범님 모드: 📋 오늘 출석 · 👥 관원 명부 탭 분리 + 필터·정렬 + 성별 (2026-12-23)
+   ========================================================= */
+.admin-filter-card{padding:11px 12px 10px;border-radius:18px;background:#fff;box-shadow:var(--shadow);border:1px solid rgba(225,231,240,.85);margin-bottom:10px;display:flex;flex-direction:column;gap:7px}
+.attend-filter-card{border-color:rgba(201,165,92,.55)}
+.af-search{position:relative;display:flex;align-items:center}
+.af-search-ic{position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:13px;line-height:1;pointer-events:none;opacity:.75}
+.af-search input{width:100%;border:1.5px solid var(--line);border-radius:12px;background:#FAFBFE;padding:10px 12px 10px 32px;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--navy);outline:none;-webkit-appearance:none;appearance:none}
+.af-search input::placeholder{color:var(--muted);font-weight:600;font-size:12px}
+.af-search input:focus{border-color:var(--navy-500);background:#fff;box-shadow:0 0 0 3px rgba(44,78,128,.1)}
+.af-row{display:flex;align-items:center;gap:7px;min-width:0}
+.af-label{flex:none;width:30px;font-size:10.5px;font-weight:900;color:var(--navy-700);letter-spacing:-.01em}
+.af-chips{flex:1;min-width:0;padding:1px 1px 3px;gap:5px}
+.af-chips .chip{padding:7px 11px;font-size:12px;font-weight:800;border-width:1.5px}
+.af-chips .chip.on{background:var(--navy);border-color:var(--navy)}
+.af-sort-row{align-items:center}
+.af-sort-select{flex:1;min-width:0;border:1.5px solid var(--navy-500);border-radius:11px;background:#F5F8FC;padding:9px 10px;font-family:var(--sans);font-size:12.5px;font-weight:800;color:var(--navy);outline:none;cursor:pointer}
+.af-sort-select:focus{border-color:var(--navy);background:#fff}
+.af-seg{display:inline-flex;border:1.5px solid var(--line);border-radius:11px;overflow:hidden;background:#FAFBFE}
+.af-seg-btn{border:0;background:transparent;padding:8px 12px;font-family:var(--sans);font-size:12px;font-weight:800;color:var(--muted);cursor:pointer;white-space:nowrap}
+.af-seg-btn + .af-seg-btn{border-left:1.5px solid var(--line)}
+.af-seg-btn.on{background:var(--navy);color:#fff}
+.roster-count{font-size:11px;font-weight:700;color:var(--muted);padding:1px 2px 0}
+.roster-count b{color:var(--navy);font-weight:900}
+
+.attend-list{display:flex;flex-direction:column;gap:10px}
+.attend-group{display:flex;flex-direction:column;gap:8px}
+.attend-group-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 3px 0}
+.agh-time{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:900;color:var(--navy);background:#E9EFF8;border-radius:999px;padding:5px 11px}
+.agh-cnt{font-size:11px;font-weight:800;color:var(--muted)}
+.attend-cards{display:flex;flex-direction:column;gap:8px}
+.attend-card{padding:11px 13px;border-radius:17px}
+.attend-card.is-in{border-color:rgba(44,78,128,.55);box-shadow:0 4px 14px rgba(15,35,66,.1)}
+.attend-card.is-out{background:#FBFDFB}
+.attend-actions{margin-top:9px;align-items:stretch}
+.attend-actions .btn{padding:10px 12px}
+.attend-actions .attend-sticker{flex:none;display:inline-flex;align-items:center;gap:4px;padding:10px 12px}
+.attend-undo{display:flex;justify-content:flex-end;gap:6px;margin-top:5px}
+.attend-undo .btn{padding:5px 9px;font-size:11px;border-radius:9px}
+
+/* 성별 뱃지 · 미니 · 수정 세그먼트 */
+.gender-badge{display:inline-flex;align-items:center;gap:2px;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:900;line-height:1.25;vertical-align:middle;margin-left:3px}
+.gender-badge.is-m{background:#E6F0FF;color:#1D4E9E;border:1px solid #BFD5F5}
+.gender-badge.is-f{background:#FFEAF2;color:#B03A6B;border:1px solid #F5C6D9}
+.gender-mini{display:inline-block;margin-left:4px;border-radius:6px;padding:0 5px;font-size:10px;font-weight:900;line-height:1.5;vertical-align:middle}
+.gender-mini.is-m{background:#E6F0FF;color:#1D4E9E}
+.gender-mini.is-f{background:#FFEAF2;color:#B03A6B}
+.roster-gender{display:flex;align-items:center;gap:7px;margin-top:8px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:6px 8px 6px 10px}
+.rg-label{font-size:10.5px;font-weight:800;color:var(--navy-700);white-space:nowrap}
+.gender-seg{display:inline-flex;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+.gender-opt{border:0;background:#fff;padding:6px 13px;font-family:var(--sans);font-size:12px;font-weight:800;color:var(--muted);cursor:pointer}
+.gender-opt + .gender-opt{border-left:1.5px solid var(--line)}
+.gender-opt.is-f{border-left-color:var(--line)}
+.gender-opt.on[data-gender-val="남"]{background:#1D4E9E;color:#fff}
+.gender-opt.on[data-gender-val="여"]{background:#B03A6B;color:#fff}
+.rg-none{font-size:10px;font-weight:700;color:var(--muted)}
+.gender-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.gender-pill{position:relative;display:block;cursor:pointer}
+.gender-pill input{position:absolute;opacity:0;pointer-events:none}
+.gender-pill span{display:flex;align-items:center;justify-content:center;gap:3px;border:1.5px solid var(--line);border-radius:11px;padding:9px 4px;font-size:12.5px;font-weight:800;color:var(--muted);background:#FAFBFE;transition:all .15s}
+.gender-pill input:checked + span{border-color:var(--navy);background:var(--navy);color:#fff;box-shadow:0 4px 10px rgba(15,35,66,.16)}
+.gender-pill input[value="남"]:checked + span{border-color:#1D4E9E;background:#1D4E9E}
+.gender-pill input[value="여"]:checked + span{border-color:#B03A6B;background:#B03A6B}
+.af-chips .chip{padding:6px 10px;font-size:11.5px}
+#rosterClassChips.chip-row{flex-wrap:wrap;overflow:visible;row-gap:5px}
