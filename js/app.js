@@ -17,7 +17,7 @@
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
   var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] }, joinSig: '' };
+  var ADMIN = { unlocked: false, pin: '', role: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] }, joinSig: '' };
 
   /* =============== 신규 관원 등록 신청 (join_requests) =============== */
   var JOIN = { loaded: false, items: [], open: false };
@@ -2819,12 +2819,41 @@
     });
   }
 
+  function applyAdminRoleUI() {
+    var isShuttle = ADMIN.unlocked && ADMIN.role === 'shuttle';
+    var isDirector = ADMIN.unlocked && ADMIN.role === 'director';
+    var bar = $('#adminRoleBar');
+    if (bar) bar.hidden = !isShuttle;
+    var titleEl = $('#adminViewTitle');
+    if (titleEl) titleEl.textContent = isShuttle ? '차량실장님 모드' : '관장님 모드';
+    var desc = $('#adminViewDesc');
+    if (desc) desc.textContent = isShuttle
+      ? '차량실장님 모드입니다 — 실시간 차량 운행, 오늘 차량 코스, 탑승 명단, 변경 신청 처리만 표시됩니다.'
+      : '등원·하원을 처리하면 학부모 화면에 즉시 반영됩니다. 수련앨범 사진·영상 업로드와 홈페이지로 접수된 문의 확인도 여기서 합니다.';
+    var pinCard = $('#adminShuttlePinCard');
+    if (pinCard) pinCard.hidden = !isDirector;
+    $all('#adminSubtabs [data-admin-tab]').forEach(function (b) {
+      var isShuttleTab = b.getAttribute('data-admin-tab') === 'shuttle';
+      b.hidden = isShuttle && !isShuttleTab;
+    });
+    var lockBtn = $('#adminLockBtn');
+    if (lockBtn) lockBtn.textContent = isShuttle ? '차량실장님 모드 로그아웃' : '관장님 모드 잠그기';
+  }
+
   function renderAdmin() {
     var lockEl = $('#adminLock'), bodyEl = $('#adminBody');
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
+    applyAdminRoleUI();
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'attend'); return; }
+    if (sb) {
+      if (ADMIN.role === 'shuttle') {
+        showAdminSec('shuttle');
+        loadInstructorShuttle();
+        return;
+      }
+      renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'attend'); return;
+    }
     renderAdminDemo();
   }
 
@@ -2997,6 +3026,7 @@
     var tabs = $all('#adminSubtabs [data-admin-tab]');
     var secs = $all('#adminBody [data-admin-sec]');
     if (!tabs.length) return;
+    if (ADMIN.unlocked && ADMIN.role === 'shuttle') name = 'shuttle';
     ui.adminSec = name || 'attend';
     tabs.forEach(function (b) {
       var on = b.getAttribute('data-admin-tab') === ui.adminSec;
@@ -3654,8 +3684,11 @@
   }
   function loadInstructorShuttle() {
     if (!sb || !ADMIN.unlocked || !ADMIN.pin) return Promise.resolve();
+    var rosterCall = ADMIN.role === 'shuttle'
+      ? rpcCall('shuttle_roster', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso() })
+      : rpcCall('instructor_shuttle_roster', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso() });
     return Promise.all([
-      rpcCall('instructor_shuttle_roster', { p_pin: ADMIN.pin, p_ride_date: kstTodayIso() }),
+      rosterCall,
       rpcCall('get_shuttle_live', { p_pin_name: null, p_pin: ADMIN.pin }),
       rpcCall('instructor_shuttle_requests', { p_pin: ADMIN.pin })
     ]).then(function (res) {
@@ -3898,6 +3931,7 @@
           var perm = !!(res && res.is_permanent);
           showToast('✅ ' + nm + ' 승인 · ' + (perm ? '기본 정보에 반영됨' : '오늘 차량 명단에 반영됨(오늘만)'));
           ADMIN_SHUTTLE.courseDirty = false; // 관원 명부·차량 명단·코스 즉시 갱신
+          if (ADMIN.role === 'shuttle') return loadInstructorShuttle();
           return adminRefreshRoster();
         }
         showToast(nm + ' 변경 신청을 반려했습니다');
@@ -5108,13 +5142,18 @@
   function unlockAdmin(pin) {
     var msgEl = $('#adminLockMsg');
     if (msgEl) msgEl.hidden = true;
-    function ok() {
+    function ok(role) {
       ADMIN.unlocked = true;
       ADMIN.pin = pin;
+      ADMIN.role = role === 'shuttle' ? 'shuttle' : 'director';
       var inp = $('#adminPinInput'); if (inp) inp.value = '';
-      showToast('관장님 모드 잠금이 해제되었습니다');
+      showToast(ADMIN.role === 'shuttle' ? '🚌 차량실장님 모드로 잠금이 해제되었습니다' : '관장님 모드 잠금이 해제되었습니다');
       if (sb) {
-        Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
+        if (ADMIN.role === 'shuttle') {
+          renderAdmin();
+        } else {
+          Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
+        }
       } else {
         renderAdmin();
       }
@@ -5123,11 +5162,11 @@
       if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; }
     }
     if (sb) {
-      rpcCall('instructor_login', { p_pin: pin }).then(function (res) {
-        if (res === true) ok(); else fail('PIN이 올바르지 않습니다.');
+      rpcCall('staff_login', { p_pin: pin }).then(function (res) {
+        if (res && res.ok) ok(res.role); else fail('PIN이 올바르지 않습니다.');
       }).catch(function (e) { fail('PIN 확인에 실패했습니다: ' + e.message); });
     } else if (pin === '0606') {
-      ok();
+      ok('director');
     } else {
       fail('PIN이 올바르지 않습니다.');
     }
@@ -5137,12 +5176,30 @@
     if (ADMIN_SHUTTLE.tracking) stopShuttleTracking(true);
     ADMIN.unlocked = false;
     ADMIN.pin = '';
+    ADMIN.role = '';
     ADMIN_SHUTTLE.rows = [];
     ADMIN_SHUTTLE.live = null;
     ADMIN.joinReqs = { pending: [], recent: [] };
     ADMIN.joinSig = '';
+    ui.adminSec = 'attend';
     renderAdminJoinReqs();
     renderAdmin();
+  }
+
+  /* ----- 관장님 모드: 차량실장님 전용 PIN 변경 ----- */
+  function saveShuttlePin() {
+    var inp = $('#shuttlePinInput');
+    var msgEl = $('#shuttlePinMsg');
+    var pin = String((inp && inp.value) || '').replace(/\D/g, '');
+    if (msgEl) { msgEl.hidden = true; msgEl.classList.remove('is-ok'); }
+    function fail(msg) { if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; } showToast(msg); }
+    if (!sb || !ADMIN.unlocked || ADMIN.role !== 'director') { fail('관장님 모드에서만 변경할 수 있습니다'); return; }
+    if (!/^[0-9]{4}$/.test(pin)) { fail('차량실장님 PIN은 숫자 4자리로 입력해 주세요'); return; }
+    rpcCall('instructor_set_shuttle_pin', { p_pin: ADMIN.pin, p_new_pin: pin }).then(function () {
+      if (inp) inp.value = '';
+      if (msgEl) { msgEl.textContent = '✅ 차량실장님 전용 PIN이 변경되었습니다'; msgEl.hidden = false; msgEl.classList.add('is-ok'); }
+      showToast('🔑 차량실장님 전용 PIN이 변경되었습니다');
+    }).catch(function (e) { fail('변경하지 못했습니다: ' + ((e && e.message) || e)); });
   }
 
   function renderAdminDemo() {
@@ -6637,7 +6694,21 @@
       unlockAdmin(pin);
     });
     var lockBtn = $('#adminLockBtn');
-    if (lockBtn) lockBtn.addEventListener('click', function () { lockAdmin(); showToast('관장님 모드를 잠갔습니다'); });
+    if (lockBtn) lockBtn.addEventListener('click', function () {
+      var wasShuttle = ADMIN.role === 'shuttle';
+      lockAdmin();
+      showToast(wasShuttle ? '차량실장님 모드를 로그아웃했습니다' : '관장님 모드를 잠갔습니다');
+    });
+    var roleLogoutBtn = $('#adminRoleLogoutBtn');
+    if (roleLogoutBtn) roleLogoutBtn.addEventListener('click', function () {
+      lockAdmin();
+      showToast('차량실장님 모드를 로그아웃했습니다');
+    });
+    var shuttlePinForm = $('#shuttlePinForm');
+    if (shuttlePinForm) shuttlePinForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      saveShuttlePin();
+    });
 
     // 일정 토글
     $all('.seg-toggle button').forEach(function (b) {

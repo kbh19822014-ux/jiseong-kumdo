@@ -2,7 +2,9 @@
 // 진성검도관 학부모 웹앱 · 웹 푸시 발송 Edge Function
 //   - 등·하원 알림(student_id, action) + 성인부 유단자 일괄 공지(mode: "adult_dan", title, body)
 //   - 차량 코스 예정 시각 변동 안내(mode: "shuttle_eta", title?, items:[{student_id, body}] 또는 student_id+body)
-//   - 관장님 PIN(instructor_pin_hash) 자체 검증 → verify_jwt=false 로 배포
+//   - PIN 자체 검증 → verify_jwt=false 로 배포
+//     · 관장님 PIN(instructor_pin_hash): 모든 모드
+//     · 차량실장님 PIN(shuttle_pin_hash): 차량 시간 변동 안내(mode: "shuttle_eta")만 허용
 //   - Web Push 암호화: RFC 8291 (aes128gcm) + RFC 8188, VAPID: RFC 8292 ES256
 //   - 404 / 410 응답은 만료 구독으로 보고 push_subscriptions 에서 자동 삭제
 //   - 필요한 프로젝트 시크릿: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
@@ -238,11 +240,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    // 1) 관장님 PIN 검증 (instructor_pin_hash = sha256 hex)
-    const settingRows = await restGet(`app_settings?key=eq.instructor_pin_hash&select=value`);
-    const expected = settingRows[0]?.value || '';
+    // 1) PIN 검증 (sha256 hex)
+    //    · 관장님 PIN(instructor_pin_hash) → 모든 모드 허용
+    //    · 차량실장님 PIN(shuttle_pin_hash) → 차량 시간 변동 안내(mode === 'shuttle_eta')만 허용
+    const settingRows = await restGet(`app_settings?key=in.(instructor_pin_hash,shuttle_pin_hash)&select=key,value`);
+    const hashOf = (k: string) => String((settingRows.find((r: any) => r.key === k) || {}).value || '');
+    const directorHash = hashOf('instructor_pin_hash');
+    const shuttleHash = hashOf('shuttle_pin_hash');
     const got = await sha256Hex(pin);
-    if (!expected || expected !== got) return jsonResp(401, { error: 'PIN이 올바르지 않습니다.' });
+    const isDirector = !!directorHash && directorHash === got;
+    const isShuttleEta = !!shuttleHash && shuttleHash === got && mode === 'shuttle_eta';
+    if (!isDirector && !isShuttleEta) return jsonResp(401, { error: 'PIN이 올바르지 않습니다.' });
 
     // ── 성인부 유단자 일괄 푸시 (mode: "adult_dan") ──
     if (mode === 'adult_dan') {
