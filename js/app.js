@@ -17,7 +17,7 @@
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
   var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] } };
+  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] }, joinSig: '' };
 
   /* =============== 신규 관원 등록 신청 (join_requests) =============== */
   var JOIN = { loaded: false, items: [], open: false };
@@ -2816,7 +2816,13 @@
     if (!sb || !ADMIN.pin) return Promise.resolve();
     return rpcCall('instructor_list_join_requests', { p_pin: ADMIN.pin }).then(function (data) {
       var d = data || {};
-      ADMIN.joinReqs = { pending: Array.isArray(d.pending) ? d.pending : [], recent: Array.isArray(d.recent) ? d.recent : [] };
+      var next = { pending: Array.isArray(d.pending) ? d.pending : [], recent: Array.isArray(d.recent) ? d.recent : [] };
+      // 대기·최근 처리 목록이 그대로면 다시 그리지 않는다 (입력 중인 승인폼 값 보존)
+      var sig = JSON.stringify(next.pending.map(function (x) { return [x.id, x.status, x.created_at]; })) + '|' +
+        JSON.stringify(next.recent.map(function (x) { return [x.id, x.status, x.reviewed_at]; }));
+      ADMIN.joinReqs = next;
+      if (sig === ADMIN.joinSig) return;
+      ADMIN.joinSig = sig;
       renderAdminJoinReqs();
     }).catch(function () { /* 목록은 다음 기회에 다시 */ });
   }
@@ -4601,6 +4607,7 @@
     ADMIN_SHUTTLE.rows = [];
     ADMIN_SHUTTLE.live = null;
     ADMIN.joinReqs = { pending: [], recent: [] };
+    ADMIN.joinSig = '';
     renderAdminJoinReqs();
     renderAdmin();
   }
@@ -6166,6 +6173,7 @@
     startShuttleLivePolling();
     setInterval(function () {
       if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && !document.hidden) loadInstructorShuttle();
+      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && ui.adminSec === 'roster' && !document.hidden) loadJoinRequests();
     }, 10000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && ADMIN_SHUTTLE.tracking && !ADMIN_SHUTTLE.wakeLock) requestShuttleWakeLock();
