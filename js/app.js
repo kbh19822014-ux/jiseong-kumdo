@@ -3998,9 +3998,9 @@
           it.eta_time = minToHHMM(etaMin[pos]);
           return it;
         });
-        var totalMin = ((arriveMin - departMin) % 1440 + 1440) % 1440;
         var driveMin = legMin.reduce(function (a, b) { return a + b; }, 0);
         var dwellMin = n * SHUTTLE_ETA_DWELL_MIN;
+        var totalMin = driveMin + dwellMin;
         ADMIN_SHUTTLE.startTime = minToHHMM(departMin);
         ADMIN_SHUTTLE.courseMeta = {
           arrive: minToHHMM(arriveMin), depart: minToHHMM(departMin),
