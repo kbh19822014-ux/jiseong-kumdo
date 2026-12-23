@@ -1339,3 +1339,67 @@ ul{margin:0;padding:0;list-style:none}
 /* 픽업 장소 입력칸 높이 고정 (flex column 안에서 늘어나지 않게) */
 .sh-stop-wrap input[type=text]{flex:none}
 .roster-shuttle .sh-stop-wrap input[type=text]{flex:none;width:100%;padding:6px 8px;font-size:11.5px}
+
+/* ---------- 신규 관원 등록 신청 (학부모 카카오 로그인) ---------- */
+.auth-join{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.auth-join[hidden]{display:none}
+.join-open-btn{display:flex;align-items:center;gap:9px;width:100%;background:linear-gradient(150deg,#FFF9EC,#FFF3D6);border:1.5px solid #EAD3A0;border-radius:13px;padding:10px 11px;cursor:pointer;font-family:var(--sans);text-align:left}
+.join-open-btn:hover{filter:brightness(.985)}
+.join-open-btn[hidden]{display:none}
+.jo-ic{width:30px;height:30px;border-radius:10px;flex:none;display:grid;place-items:center;background:#fff;border:1px solid #EAD3A0;font-size:15px}
+.jo-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.jo-text strong{font-size:12.5px;font-weight:800;color:var(--navy);line-height:1.3}
+.jo-text small{font-size:10.5px;font-weight:600;color:#8A6A2A;line-height:1.35}
+.jo-caret{width:16px;height:16px;flex:none;fill:none;stroke:#8A6A2A;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s}
+.join-open-btn[aria-expanded="true"] .jo-caret{transform:rotate(180deg)}
+.join-status-card{margin-top:9px;border-radius:13px;padding:12px 13px;border:1.5px solid #EAD3A0;background:linear-gradient(160deg,#FFFBF0,#FFF4D9)}
+.join-status-card[hidden]{display:none}
+.join-status-card.is-rejected{border-color:#EBC3BC;background:#FFF6F3}
+.join-status-card .jsc-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:#8A6A2A;background:#fff;border:1px solid #EAD3A0;border-radius:999px;padding:4px 10px}
+.join-status-card.is-rejected .jsc-badge{color:#A23A28;border-color:#EBC3BC}
+.join-status-card .jsc-name{display:block;margin-top:8px;font-size:14.5px;font-weight:800;color:var(--navy);line-height:1.35}
+.join-status-card .jsc-sub{display:block;margin-top:2px;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.45}
+.join-status-card .jsc-note{margin-top:8px;font-size:11px;font-weight:600;color:#8A6A2A;line-height:1.5;background:rgba(255,255,255,.65);border-radius:9px;padding:7px 9px}
+.join-status-card.is-rejected .jsc-note{color:#A23A28}
+.join-form{margin-top:8px;padding-top:0;border-top:0;gap:8px}
+.join-form[hidden]{display:none}
+.join-class-toggle{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.join-class-opt{position:relative;display:block;cursor:pointer}
+.join-class-opt input{position:absolute;opacity:0;pointer-events:none}
+.join-class-opt span{display:flex;align-items:center;justify-content:center;gap:4px;border:1.5px solid var(--line);border-radius:11px;padding:9px 6px;font-size:12.5px;font-weight:800;color:var(--muted);background:#FAFBFE;transition:all .15s}
+.join-class-opt input:checked + span{border-color:var(--navy);background:var(--navy);color:#fff;box-shadow:0 5px 12px rgba(15,35,66,.18)}
+.join-field{display:flex;flex-direction:column;gap:4px}
+.join-field[hidden]{display:none}
+.join-field > span{font-size:11px;font-weight:800;color:var(--navy-700)}
+.join-field > span em{font-style:normal;font-size:10px;font-weight:600;color:var(--muted);margin-left:2px}
+.join-form input[type="text"],.join-form input[type="tel"],.join-form select,.join-form textarea{border:1.5px solid var(--line);border-radius:11px;background:#FAFBFE;padding:10px 12px;font-size:13px;outline:none;font-family:var(--sans);width:100%}
+.join-form input:focus,.join-form select:focus,.join-form textarea:focus{border-color:var(--navy-500);background:#fff}
+.join-form textarea{resize:vertical;min-height:46px}
+#joinPin{letter-spacing:.3em;text-align:center;font-weight:800}
+#joinPin::placeholder{letter-spacing:0;font-weight:600;font-size:12px}
+
+/* ---------- 사범님 모드: 신규 관원 가입 신청 카드 ---------- */
+#adminJoinReqs:empty{display:none}
+.join-admin-card{padding:14px 15px;border:1.5px solid rgba(201,165,92,.65);background:linear-gradient(170deg,#FFFDF8,#FFF7E6)}
+.join-admin-card .seg-head{margin-bottom:10px}
+.join-req{border:1px solid #EFE2C2;background:#fff;border-radius:15px;padding:12px 13px;margin-top:9px}
+.join-req-head{display:flex;align-items:center;gap:10px}
+.join-req-avatar{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--navy);color:var(--gold-soft);font-family:var(--serif);font-size:16px;font-weight:900}
+.join-req-info{flex:1;min-width:0}
+.join-req-info strong{display:block;font-size:14px;font-weight:800;color:var(--navy);line-height:1.3}
+.join-req-class{font-style:normal;font-size:10.5px;font-weight:800;color:var(--navy-700);background:#E9EFF8;border-radius:999px;padding:2px 7px;margin-left:3px;vertical-align:middle}
+.join-req-info small{display:block;font-size:11px;font-weight:600;color:var(--muted);line-height:1.45;margin-top:1px}
+.join-req-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.join-req-meta span{font-size:10.5px;font-weight:700;color:#5B4B1E;background:#FBF2DD;border-radius:8px;padding:4px 8px}
+.join-req-meta span b{color:#3D2F07}
+.join-req-meta .join-req-memo{background:#F3F6FA;color:#34465E}
+.join-req-meta .join-req-link{background:#E7F5EC;color:#166A45}
+.join-req-meta .join-req-link.is-none{background:#F3F6FA;color:var(--muted)}
+.join-req-fields{display:flex;flex-wrap:wrap;align-items:flex-end;gap:7px;margin-top:9px}
+.join-req-fields label{display:flex;flex-direction:column;gap:3px;flex:1;min-width:105px}
+.join-req-fields label span{font-size:10px;font-weight:800;color:var(--navy-700)}
+.join-req-fields input[type="text"],.join-req-fields select{border:1.5px solid var(--line);border-radius:10px;background:#FAFBFE;padding:7px 9px;font-size:12px;font-weight:700;color:var(--navy);outline:none;font-family:var(--sans);width:100%}
+.join-req-fields .chk--shuttle{flex:none;flex-direction:row;align-items:center;min-width:0;padding-bottom:7px}
+.join-req-actions{display:flex;gap:7px;margin-top:10px}
+.join-req-actions .btn{flex:1}
+.join-req-recent{margin-top:10px;font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.5;border-top:1px dashed #EAD3A0;padding-top:8px}

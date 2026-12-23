@@ -17,7 +17,11 @@
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
   var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null };
+  var ADMIN = { unlocked: false, pin: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] } };
+
+  /* =============== 신규 관원 등록 신청 (join_requests) =============== */
+  var JOIN = { loaded: false, items: [], open: false };
+  var joinPollTimer = null;
 
   /* =============== 초등부 차량 탑승 체크 · 실시간 차량 위치 =============== */
   var SHUTTLE_ROUTES = ['매곡동', '예술고 앞 힐스테이트', '용봉동', '일곡동', '기타'];
@@ -2803,8 +2807,100 @@
     if (lockEl) lockEl.hidden = ADMIN.unlocked;
     if (bodyEl) bodyEl.hidden = !ADMIN.unlocked;
     if (!ADMIN.unlocked) return;
-    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); showAdminSec(ui.adminSec || 'roster'); return; }
+    if (sb) { renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'roster'); return; }
     renderAdminDemo();
+  }
+
+  /* ----- 사범님 모드: 신규 관원 가입 신청 (대기 목록 · 승인/반려) ----- */
+  function loadJoinRequests() {
+    if (!sb || !ADMIN.pin) return Promise.resolve();
+    return rpcCall('instructor_list_join_requests', { p_pin: ADMIN.pin }).then(function (data) {
+      var d = data || {};
+      ADMIN.joinReqs = { pending: Array.isArray(d.pending) ? d.pending : [], recent: Array.isArray(d.recent) ? d.recent : [] };
+      renderAdminJoinReqs();
+    }).catch(function () { /* 목록은 다음 기회에 다시 */ });
+  }
+  function renderAdminJoinReqs() {
+    var box = $('#adminJoinReqs');
+    if (!box) return;
+    var jr = ADMIN.joinReqs || { pending: [], recent: [] };
+    var pending = jr.pending || [];
+    if (!pending.length) { box.innerHTML = ''; return; }
+    var rankOpts = function (cur) {
+      return RANK_OPTIONS.map(function (r) { return '<option value="' + r + '"' + (cur === r ? ' selected' : '') + '>' + r + '</option>'; }).join('');
+    };
+    box.innerHTML = '<article class="card join-admin-card" id="adminJoinCard">' +
+      '<div class="seg-head"><h2>🆕 신규 관원 가입 신청 (' + pending.length + '건)</h2><span class="seg-sub">승인하면 명부 등록 · 카톡 계정 자동 연결</span></div>' +
+      pending.map(function (r) {
+        var adult = r.class_name === '성인부';
+        var meta = '<span>구분 <b>' + (adult ? '🥋 성인부' : '🧒 유초등부') + '</b></span>' +
+          (r.grade && !adult ? '<span>학교·학년 <b>' + esc(r.grade) + '</b></span>' : '') +
+          '<span>단·급수 <b>' + esc(r.belt || '무급') + '</b></span>' +
+          (r.class_time ? '<span>시간대 <b>' + esc(r.class_time) + '</b></span>' : '') +
+          '<span>희망 번호 <b>' + (r.desired_pin ? esc(r.desired_pin) : '자동 생성') + '</b></span>' +
+          (r.user_id ? '<span class="join-req-link">🔗 카톡 로그인 자동 연결</span>' : '<span class="join-req-link is-none">로그인 계정 없음</span>') +
+          (r.memo ? '<span class="join-req-memo">💬 ' + esc(r.memo) + '</span>' : '');
+        return '<div class="join-req" data-join-req="' + esc(r.id) + '">' +
+          '<div class="join-req-head">' +
+            '<span class="join-req-avatar">' + esc(initialOf(r.name)) + '</span>' +
+            '<div class="join-req-info"><strong>' + esc(r.name) + '<em class="join-req-class">' + (adult ? '🥋 성인부' : '🧒 유초등부') + '</em></strong>' +
+              '<small>📞 ' + esc(phoneFmt(r.phone)) + (r.user_id ? ' · 카톡 로그인 신청' : '') + ' · 신청 ' + esc(r.created_at || '') + '</small></div>' +
+          '</div>' +
+          '<div class="join-req-meta">' + meta + '</div>' +
+          '<div class="join-req-fields">' +
+            '<label><span>급수·단수</span><select data-jr-belt="' + esc(r.id) + '" aria-label="' + esc(r.name) + ' 승인 급수·단수">' + rankOpts(r.belt || '무급') + '</select></label>' +
+            '<label><span>수업 시간</span><input type="text" data-jr-time="' + esc(r.id) + '" value="' + esc(r.class_time || '') + '" placeholder="' + (adult ? '예) 19:30 – 21:00' : '예) 16:00 – 17:00') + '" maxlength="30" autocomplete="off" aria-label="' + esc(r.name) + ' 승인 수업 시간"></label>' +
+            (adult ? '' : '<label class="chk chk--shuttle"><input type="checkbox" data-jr-shuttle="' + esc(r.id) + '"><span>🚌 차량 이용</span></label>') +
+          '</div>' +
+          '<div class="join-req-actions">' +
+            '<button type="button" class="btn btn-green btn-sm" data-jr-approve="' + esc(r.id) + '">✅ 승인</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm is-danger" data-jr-reject="' + esc(r.id) + '">❌ 반려</button>' +
+          '</div>' +
+        '</div>';
+      }).join('') +
+      ((jr.recent && jr.recent.length) ? '<div class="join-req-recent">최근 처리 · ' + jr.recent.map(function (x) {
+        return esc(x.name) + ' ' + (x.status === 'approved' ? '✅ 승인' : '❌ 반려') + (x.reviewed_at ? ' (' + esc(x.reviewed_at) + ')' : '');
+      }).join(' · ') + '</div>' : '') +
+      '</article>';
+
+    $all('[data-jr-approve]', box).forEach(function (b) {
+      b.addEventListener('click', function () { reviewJoinRequest(b.getAttribute('data-jr-approve'), 'approve', b); });
+    });
+    $all('[data-jr-reject]', box).forEach(function (b) {
+      b.addEventListener('click', function () { reviewJoinRequest(b.getAttribute('data-jr-reject'), 'reject', b); });
+    });
+  }
+  function reviewJoinRequest(id, action, btn) {
+    var req = ((ADMIN.joinReqs && ADMIN.joinReqs.pending) || []).filter(function (x) { return x.id === id; })[0];
+    if (!req) return;
+    var card = document.querySelector('#adminJoinReqs .join-req[data-join-req="' + id + '"]');
+    var beltEl = card ? card.querySelector('[data-jr-belt]') : null;
+    var timeEl = card ? card.querySelector('[data-jr-time]') : null;
+    var shEl = card ? card.querySelector('[data-jr-shuttle]') : null;
+    var belt = beltEl ? beltEl.value : (req.belt || '무급');
+    var time = timeEl ? String(timeEl.value || '').trim() : (req.class_time || '');
+    var shuttle = !!(shEl && shEl.checked);
+    var msg = action === 'approve'
+      ? (req.name + ' 님을 ' + (req.class_name === '성인부' ? '성인부' : '유초등부') + ' 관원으로 승인할까요?\n급수·단수 ' + belt + (time ? ' · 수업 시간 ' + time : '') + (shuttle ? ' · 차량 이용' : '') + '\n승인하면 명부에 바로 등록되고 신청자 카톡 계정에 자동 연결됩니다.')
+      : (req.name + ' 님의 가입 신청을 반려할까요?');
+    if (typeof window.confirm === 'function' && !window.confirm(msg)) return;
+    if (btn) btn.disabled = true;
+    rpcCall('instructor_review_join_request', {
+      p_pin: ADMIN.pin, p_id: id, p_action: action,
+      p_belt: belt, p_class_time: time || null, p_shuttle_use: shuttle
+    }).then(function (data) {
+      if (action === 'approve') {
+        var stu = data && data.student;
+        showToast('✅ ' + req.name + ' 승인 완료 · 명부에 등록됨' + (stu && stu.student_pin ? ' · 간편번호 ' + stu.student_pin : ''));
+        return Promise.all([adminRefreshRoster(), loadJoinRequests()]);
+      }
+      showToast('❌ ' + req.name + ' 가입 신청을 반려했습니다');
+      return loadJoinRequests();
+    }).catch(function (e) {
+      if (btn) btn.disabled = false;
+      showToast('처리하지 못했습니다: ' + ((e && e.message) || e));
+      loadJoinRequests();
+    });
   }
 
   function normalizeRosterRow(r) {
@@ -2886,6 +2982,8 @@
       }, 80);
     } else if (ui.adminSec === 'stats') {
       loadMonthlyStats(ADMIN.statsMonth || kstTodayIso().slice(0, 7));
+    } else if (ui.adminSec === 'roster' && ADMIN.unlocked && ADMIN.pin && sb) {
+      loadJoinRequests();
     }
   }
   function bindAdminSubtabs() {
@@ -3248,6 +3346,7 @@
         });
       });
     });
+    renderAdminJoinReqs();
     loadInstructorShuttle();
   }
 
@@ -4476,7 +4575,7 @@
       var inp = $('#adminPinInput'); if (inp) inp.value = '';
       showToast('사범님 모드 잠금이 해제되었습니다');
       if (sb) {
-        Promise.all([adminRefreshRoster(), loadInquiries()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
+        Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
       } else {
         renderAdmin();
       }
@@ -4501,6 +4600,8 @@
     ADMIN.pin = '';
     ADMIN_SHUTTLE.rows = [];
     ADMIN_SHUTTLE.live = null;
+    ADMIN.joinReqs = { pending: [], recent: [] };
+    renderAdminJoinReqs();
     renderAdmin();
   }
 
@@ -5065,7 +5166,7 @@
     }).catch(function () { setAuthUI(); });
     sb.auth.onAuthStateChange(function (evt, sess) {
       authSession = sess || null;
-      if (evt === 'SIGNED_OUT') { realMode = false; myChildren = []; dbAttendance = {}; }
+      if (evt === 'SIGNED_OUT') { realMode = false; myChildren = []; dbAttendance = {}; resetJoinState(); }
       // 콜백 안에서 다른 Supabase 호출을 바로 하지 않도록 다음 틱에 처리
       setTimeout(function () { afterAuthChange(); }, 0);
     });
@@ -5080,6 +5181,7 @@
     } else {
       realMode = false;
       myChildren = [];
+      resetJoinState();
       setAuthUI();
     }
   }
@@ -5142,6 +5244,7 @@
       myChildren = (res.data || []).map(mapStudent);
       if (myChildren.length) enterRealMode();
       else setAuthUI();
+      if (authSession) loadMyJoinRequests();
     });
   }
   function setAuthUI() {
@@ -5201,6 +5304,7 @@
     pushSyncIfNeeded();
     renderPushCard();
     updateModeNote();
+    renderJoinBox();
   }
   function updateModeNote() {
     var el = $('#homeModeNote');
@@ -5231,7 +5335,168 @@
     }).catch(function (err) {
       msgEl.textContent = (err && err.message) || '연결에 실패했습니다.';
       msgEl.hidden = false;
+      // "일치하는 관원을 찾지 못했어요" → 바로 신규 관원 등록 신청 폼을 열어 미리 채워 준다
+      if (String(msgEl.textContent).indexOf('찾지 못했') >= 0) {
+        var latest = latestJoinRequest();
+        if (!(latest && latest.status === 'pending')) {
+          if ($('#joinName') && !$('#joinName').value) $('#joinName').value = name;
+          if ($('#joinPhone') && !$('#joinPhone').value) $('#joinPhone').value = phone;
+          openJoinForm();
+        }
+      }
     });
+  }
+
+  /* ----- 신규 관원 등록 신청 (카카오 로그인 후 연결된 관원이 없을 때) ----- */
+  function latestJoinRequest() {
+    return (JOIN.items && JOIN.items.length) ? JOIN.items[0] : null;
+  }
+  function resetJoinState() {
+    stopJoinPoll();
+    JOIN.loaded = false;
+    JOIN.items = [];
+    JOIN.open = false;
+    renderJoinBox();
+  }
+  function stopJoinPoll() {
+    if (joinPollTimer) clearInterval(joinPollTimer);
+    joinPollTimer = null;
+  }
+  function startJoinPoll() {
+    if (joinPollTimer) return;
+    joinPollTimer = setInterval(function () {
+      if (!authSession || document.hidden) return;
+      var latest = latestJoinRequest();
+      if (latest && latest.status === 'pending') loadMyJoinRequests();
+      else stopJoinPoll();
+    }, 10000);
+  }
+  function loadMyJoinRequests() {
+    if (!sb || !authSession) { JOIN.items = []; renderJoinBox(); return Promise.resolve(); }
+    var hadPending = JOIN.items.some(function (x) { return x.status === 'pending'; });
+    return rpcCall('my_join_requests', {}).then(function (data) {
+      if (!authSession) return;
+      JOIN.loaded = true;
+      JOIN.items = Array.isArray(data) ? data : [];
+      renderJoinBox();
+      var latest = latestJoinRequest();
+      if (hadPending && latest && latest.status === 'approved') {
+        showToast('🎉 관장님 승인이 완료되었어요! ' + latest.name + ' 관원이 연결되었습니다');
+        return loadMyChildren().then(function () {
+          if (ui.tab !== 'home') switchTab('home');
+        });
+      }
+    }).catch(function () { /* 네트워크 오류는 다음 주기에 다시 시도 */ });
+  }
+  function openJoinForm() {
+    var latest = latestJoinRequest();
+    if (latest && latest.status === 'pending') return; // 대기 중에는 폼 대신 대기 카드
+    JOIN.open = true;
+    var box = $('#joinBox'); if (box) box.hidden = false;
+    var form = $('#joinForm'); if (form) form.hidden = false;
+    var btn = $('#joinOpenBtn'); if (btn) btn.setAttribute('aria-expanded', 'true');
+    joinMsgShow('');
+    try { if ($('#joinName')) $('#joinName').focus(); } catch (e) { /* noop */ }
+  }
+  function renderJoinBox() {
+    var box = $('#joinBox');
+    if (!box) return;
+    var latest = latestJoinRequest();
+    var pending = !!(latest && latest.status === 'pending');
+    var visible = !!authSession && (myChildren.length === 0 || pending);
+    box.hidden = !visible;
+    if (!visible) { stopJoinPoll(); return; }
+    var card = $('#joinStatusCard'), openBtn = $('#joinOpenBtn'), form = $('#joinForm');
+    if (pending) {
+      card.hidden = false;
+      card.className = 'join-status-card';
+      card.innerHTML =
+        '<span class="jsc-badge">⏳ 관장님 승인 대기 중</span>' +
+        '<strong class="jsc-name">' + esc(latest.name) + ' · ' + (latest.class_name === '성인부' ? '🥋 성인부' : '🧒 유초등부') + (latest.grade && latest.class_name !== '성인부' ? ' · ' + esc(latest.grade) : '') + '</strong>' +
+        '<span class="jsc-sub">' + esc(phoneFmt(latest.phone)) + (latest.class_time ? ' · ' + esc(latest.class_time) : '') + (latest.desired_pin ? ' · 희망 출결번호 ' + esc(latest.desired_pin) : '') + (latest.created_at ? ' · 신청 ' + esc(latest.created_at) : '') + '</span>' +
+        '<p class="jsc-note">관장님이 확인하고 승인하면 이 화면이 <b>자동으로 관원 홈</b>으로 바뀝니다. 기다리는 동안 화면을 새로고침해도 그대로 유지돼요.</p>';
+      openBtn.hidden = true;
+      form.hidden = true;
+      JOIN.open = false;
+      openBtn.setAttribute('aria-expanded', 'false');
+      startJoinPoll();
+      return;
+    }
+    stopJoinPoll();
+    openBtn.hidden = false;
+    if (latest && latest.status === 'rejected') {
+      card.hidden = false;
+      card.className = 'join-status-card is-rejected';
+      card.innerHTML =
+        '<span class="jsc-badge">❌ 신청 반려됨</span>' +
+        '<strong class="jsc-name">' + esc(latest.name) + ' · ' + (latest.class_name === '성인부' ? '🥋 성인부' : '🧒 유초등부') + '</strong>' +
+        '<span class="jsc-sub">' + (latest.created_at ? esc(latest.created_at) + ' 신청 · ' : '') + '관장님 확인 결과 반려되었어요.</span>' +
+        '<p class="jsc-note">내용을 고쳐 다시 신청하거나 도장으로 문의해 주세요 (062-447-0606).</p>';
+    } else {
+      card.hidden = true;
+      card.innerHTML = '';
+    }
+    form.hidden = !JOIN.open;
+    openBtn.setAttribute('aria-expanded', JOIN.open ? 'true' : 'false');
+  }
+  function joinClassValue() {
+    var r = document.querySelector('#joinForm input[name="joinClass"]:checked');
+    return r ? r.value : '유초등부';
+  }
+  function syncJoinClassUI() {
+    var adult = joinClassValue() === '성인부';
+    var nl = $('#joinNameLabel'); if (nl) nl.innerHTML = (adult ? '이름' : '아이 이름') + ' <em>필수</em>';
+    var pl = $('#joinPhoneLabel'); if (pl) pl.innerHTML = (adult ? '본인 연락처' : '학부모 연락처') + ' <em>필수</em>';
+    var gf = $('#joinGradeField'); if (gf) gf.hidden = adult;
+    var tf = $('#joinTimeField'); if (tf) tf.hidden = !adult;
+    var bf = $('#joinBeltField'); if (bf) bf.hidden = !adult;
+    var ph = $('#joinPhone'); if (ph) ph.placeholder = '010-0000-0000';
+  }
+  function joinMsgShow(text) {
+    var el = $('#joinMsg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function resetJoinForm() {
+    var f = $('#joinForm');
+    if (!f) return;
+    try { f.reset(); } catch (e) { /* noop */ }
+    syncJoinClassUI();
+    joinMsgShow('');
+  }
+  function handleJoinSubmit(e) {
+    e.preventDefault();
+    if (!authSession) { joinMsgShow('카카오 로그인이 필요합니다.'); return; }
+    var cls = joinClassValue();
+    var adult = cls === '성인부';
+    var name = (($('#joinName') && $('#joinName').value) || '').trim();
+    var phone = (($('#joinPhone') && $('#joinPhone').value) || '').trim();
+    var phoneD = phoneDigits(phone);
+    var grade = adult ? null : (($('#joinGrade') && $('#joinGrade').value) || '').trim();
+    var time = adult ? (($('#joinTime') && $('#joinTime').value) || '') : null;
+    var belt = adult ? (($('#joinBelt') && $('#joinBelt').value) || '무급') : '무급';
+    var pin = (($('#joinPin') && $('#joinPin').value) || '').replace(/\D/g, '');
+    var memo = (($('#joinMemo') && $('#joinMemo').value) || '').trim();
+    if (!name) { joinMsgShow(adult ? '이름을 입력해 주세요.' : '아이 이름을 입력해 주세요.'); $('#joinName').focus(); return; }
+    if (phoneD.length < 9 || phoneD.length > 11) { joinMsgShow(adult ? '본인 연락처를 정확히 입력해 주세요.' : '학부모 연락처를 정확히 입력해 주세요.'); $('#joinPhone').focus(); return; }
+    if (!adult && !grade) { joinMsgShow('학교와 학년을 입력해 주세요 (예: 일동초 4학년).'); $('#joinGrade').focus(); return; }
+    if (adult && !time) { joinMsgShow('수련 시간대를 골라 주세요.'); $('#joinTime').focus(); return; }
+    if (pin && !/^\d{4}$/.test(pin)) { joinMsgShow('희망 출결번호는 숫자 4자리로 입력해 주세요.'); $('#joinPin').focus(); return; }
+    joinMsgShow('');
+    var btn = $('#joinSubmitBtn'); if (btn) btn.disabled = true;
+    rpcCall('submit_join_request', {
+      p_name: name, p_class_name: cls, p_phone: phone,
+      p_grade: adult ? null : grade, p_belt: belt, p_class_time: adult ? time : null,
+      p_desired_pin: pin || null, p_memo: memo || null
+    }).then(function (row) {
+      showToast(row && row.updated ? '📝 등록 신청 내용을 새로 저장했어요! 관장님 승인을 기다려 주세요' : '📝 등록 신청을 보냈어요! 관장님 승인을 기다려 주세요');
+      JOIN.open = false;
+      resetJoinForm();
+      return loadMyJoinRequests();
+    }).catch(function (err) {
+      joinMsgShow((err && err.message) || '신청을 보내지 못했습니다.');
+    }).then(function () { if (btn) btn.disabled = false; });
   }
 
   /* ----- 간편 로그인: 이름 + 4자리 번호 (카톡 없는 아이) ----- */
@@ -5716,6 +5981,32 @@
     var matchForm = $('#matchForm');
     if (matchForm) matchForm.addEventListener('submit', handleMatchSubmit);
 
+    // 신규 관원 등록 신청 (카카오 로그인 후 연결된 관원이 없을 때)
+    var joinOpenBtn = $('#joinOpenBtn');
+    if (joinOpenBtn) joinOpenBtn.addEventListener('click', function () {
+      if (JOIN.open) { JOIN.open = false; renderJoinBox(); return; }
+      var latest = latestJoinRequest();
+      if (latest && latest.status === 'rejected') {
+        if ($('#joinName')) $('#joinName').value = latest.name || '';
+        if ($('#joinPhone')) $('#joinPhone').value = phoneFmt(latest.phone || '');
+        if ($('#joinGrade') && latest.grade && latest.class_name !== '성인부') $('#joinGrade').value = latest.grade;
+        if ($('#joinMemo') && latest.memo) $('#joinMemo').value = latest.memo;
+        var rad = document.querySelector('#joinForm input[name="joinClass"][value="' + latest.class_name + '"]');
+        if (rad) rad.checked = true;
+        syncJoinClassUI();
+        if (latest.class_time && $('#joinTime')) $('#joinTime').value = latest.class_time;
+        if (latest.belt && $('#joinBelt')) $('#joinBelt').value = latest.belt;
+        if (latest.desired_pin && $('#joinPin')) $('#joinPin').value = latest.desired_pin;
+      }
+      openJoinForm();
+    });
+    $all('#joinForm input[name="joinClass"]').forEach(function (r) {
+      r.addEventListener('change', syncJoinClassUI);
+    });
+    var joinFormEl = $('#joinForm');
+    if (joinFormEl) joinFormEl.addEventListener('submit', handleJoinSubmit);
+    syncJoinClassUI();
+
     // 간편 로그인 (카톡 없는 아이 · 이름 + 4자리 번호)
     var pinToggle = $('#pinToggleBtn');
     if (pinToggle) pinToggle.addEventListener('click', function () {
@@ -5765,6 +6056,7 @@
     });
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && PIN_SESSION && !authSession) pinRefresh();
+      if (!document.hidden && authSession && JOIN.loaded) loadMyJoinRequests();
     });
 
     // 사범님 모드 PIN 잠금

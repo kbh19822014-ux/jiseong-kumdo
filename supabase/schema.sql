@@ -4706,3 +4706,363 @@ begin
 end;
 $$;
 grant execute on function public.instructor_monthly_stats(text, text) to anon, authenticated;
+
+
+-- =====================================================================
+-- 진성검도관 학부모 웹앱 · 신규 관원 등록 신청(join_requests) + 관장님 승인
+-- 프로젝트: trrakwgrfysztxmblfqo (idempotent · 2026-12-23)
+--   · join_requests : 카카오 로그인한 신청자의 신규 관원 등록 신청
+--   · submit_join_request / my_join_requests  (로그인 학부모)
+--   · instructor_list_join_requests / instructor_review_join_request (사범님 PIN)
+--   · 승인 시 students INSERT + student_parents(student_id, user_id) 자동 연결
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1) join_requests 테이블
+--    anon/authenticated 직접 접근 금지 (RLS 정책 없음) — SECURITY DEFINER RPC 로만
+-- ---------------------------------------------------------------------
+create table if not exists public.join_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade,
+  name text not null,
+  class_name text not null check (class_name in ('유초등부','성인부')),
+  phone text not null,
+  grade text,
+  belt text default '무급',
+  class_time text,
+  desired_pin text,
+  memo text,
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_student_id uuid references public.students(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.join_requests drop constraint if exists join_requests_desired_pin_check;
+alter table public.join_requests add constraint join_requests_desired_pin_check
+  check (desired_pin is null or desired_pin ~ '^[0-9]{4}$');
+create index if not exists join_requests_status_idx on public.join_requests (status, created_at desc);
+create index if not exists join_requests_user_idx on public.join_requests (user_id, created_at desc);
+
+alter table public.join_requests enable row level security;
+revoke all on public.join_requests from anon, authenticated;
+grant select, insert, update, delete on public.join_requests to service_role;
+
+-- ---------------------------------------------------------------------
+-- 2) submit_join_request : 로그인(auth.uid()) 학부모·성인 관원의 신규 관원 등록 신청
+--    · 같은 사용자에게 대기(pending) 신청이 이미 있으면 중복으로 쌓지 않고 최신 입력으로 갱신
+--    · phone 은 숫자만 정규화해서 저장
+-- ---------------------------------------------------------------------
+create or replace function public.submit_join_request(
+  p_name text,
+  p_class_name text,
+  p_phone text,
+  p_grade text default null,
+  p_belt text default null,
+  p_class_time text default null,
+  p_desired_pin text default null,
+  p_memo text default null
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_name text := btrim(coalesce(p_name, ''));
+  v_class text := btrim(coalesce(p_class_name, ''));
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+  v_grade text := nullif(left(btrim(coalesce(p_grade, '')), 40), '');
+  v_belt text := coalesce(nullif(btrim(coalesce(p_belt, '')), ''), '무급');
+  v_time text := nullif(left(btrim(coalesce(p_class_time, '')), 40), '');
+  v_pin text := nullif(btrim(coalesce(p_desired_pin, '')), '');
+  v_memo text := nullif(left(btrim(coalesce(p_memo, '')), 200), '');
+  rec public.join_requests;
+begin
+  if v_uid is null then
+    raise exception '카카오 로그인이 필요합니다.' using errcode = '28000';
+  end if;
+  if char_length(v_name) < 1 or char_length(v_name) > 30 then
+    raise exception '관원 이름을 입력해 주세요.' using errcode = '22023';
+  end if;
+  if v_class not in ('유초등부', '성인부') then
+    raise exception '유초등부 또는 성인부를 골라 주세요.' using errcode = '22023';
+  end if;
+  if char_length(v_phone) < 9 or char_length(v_phone) > 11 then
+    raise exception '연락처를 다시 확인해 주세요.' using errcode = '22023';
+  end if;
+  if v_class = '유초등부' and v_grade is null then
+    raise exception '학교와 학년을 입력해 주세요(예: 일동초 4학년).' using errcode = '22023';
+  end if;
+  if v_class = '성인부' then
+    v_grade := coalesce(v_grade, '성인부');
+  end if;
+  if v_belt not in ('무급','5급','4급','3급','2급','1급','초단','2단','3단','4단','5단','6단','7단','8단') then
+    raise exception '단·급수를 확인해 주세요.' using errcode = '22023';
+  end if;
+  if v_pin is not null then
+    if v_pin !~ '^[0-9]{4}$' then
+      raise exception '희망 출결번호는 숫자 4자리로 입력해 주세요.' using errcode = '22023';
+    end if;
+    if exists (
+      select 1 from public.students s
+       where s.status <> 'left' and s.student_pin = v_pin
+    ) then
+      raise exception '이미 다른 관원이 쓰는 출결번호예요. 다른 4자리를 입력하거나 비워 두세요.' using errcode = '23505';
+    end if;
+  end if;
+
+  -- 이미 대기 중인 신청이 있으면 그 내용을 최신 입력으로 바꾼다 (중복 pending 방지)
+  select * into rec from public.join_requests jr
+   where jr.user_id = v_uid and jr.status = 'pending'
+   order by jr.created_at desc
+   limit 1
+   for update;
+  if found then
+    update public.join_requests jr set
+      name = v_name, class_name = v_class, phone = v_phone, grade = v_grade,
+      belt = v_belt, class_time = v_time, desired_pin = v_pin, memo = v_memo,
+      created_at = now()
+    where jr.id = rec.id
+    returning * into rec;
+    return to_jsonb(rec) || jsonb_build_object('updated', true);
+  end if;
+
+  insert into public.join_requests (user_id, name, class_name, phone, grade, belt, class_time, desired_pin, memo)
+  values (v_uid, v_name, v_class, v_phone, v_grade, v_belt, v_time, v_pin, v_memo)
+  returning * into rec;
+  return to_jsonb(rec) || jsonb_build_object('updated', false);
+end;
+$$;
+grant execute on function public.submit_join_request(text, text, text, text, text, text, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 3) my_join_requests : 내(auth.uid()) 신청 목록·상태
+-- ---------------------------------------------------------------------
+create or replace function public.my_join_requests()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if auth.uid() is null then
+    return '[]'::jsonb;
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', j.id, 'name', j.name, 'class_name', j.class_name, 'phone', j.phone,
+      'grade', j.grade, 'belt', j.belt, 'class_time', j.class_time,
+      'desired_pin', j.desired_pin, 'memo', j.memo, 'status', j.status,
+      'created_student_id', j.created_student_id,
+      'created_at', to_char(j.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI'),
+      'reviewed_at', to_char(j.reviewed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')
+    ) order by j.created_at desc), '[]'::jsonb)
+    into result
+  from (
+    select * from public.join_requests jr
+     where jr.user_id = auth.uid()
+     order by jr.created_at desc
+     limit 20
+  ) j;
+  return result;
+end;
+$$;
+grant execute on function public.my_join_requests() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 4) instructor_list_join_requests : 사범님 PIN 검증 후 대기(pending) + 최근 처리 건
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_list_join_requests(p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_pending jsonb;
+  v_recent jsonb;
+  v_pending_count integer;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', j.id, 'user_id', j.user_id, 'name', j.name, 'class_name', j.class_name,
+      'phone', j.phone, 'grade', j.grade, 'belt', j.belt, 'class_time', j.class_time,
+      'desired_pin', j.desired_pin, 'memo', j.memo, 'status', j.status,
+      'created_student_id', j.created_student_id,
+      'created_at', to_char(j.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI'),
+      'reviewed_at', to_char(j.reviewed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')
+    ) order by j.created_at asc), '[]'::jsonb),
+    count(*)
+    into v_pending, v_pending_count
+  from public.join_requests j
+  where j.status = 'pending';
+
+  select coalesce(jsonb_agg(x.q order by x.rv desc nulls last), '[]'::jsonb) into v_recent
+  from (
+    select jsonb_build_object(
+      'id', j.id, 'name', j.name, 'class_name', j.class_name, 'status', j.status,
+      'created_student_id', j.created_student_id,
+      'created_at', to_char(j.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI'),
+      'reviewed_at', to_char(j.reviewed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI')
+    ) as q, j.reviewed_at as rv
+    from public.join_requests j
+    where j.status in ('approved', 'rejected')
+    order by j.reviewed_at desc nulls last
+    limit 10
+  ) x;
+
+  return jsonb_build_object(
+    'pending_count', coalesce(v_pending_count, 0),
+    'pending', coalesce(v_pending, '[]'::jsonb),
+    'recent', v_recent
+  );
+end;
+$$;
+grant execute on function public.instructor_list_join_requests(text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5) instructor_review_join_request : 승인 / 반려
+--    승인: students INSERT (성인부 student_phone / 유초등부 parent_phone)
+--          + student_pin (desired_pin 4자리 사용, 못 쓰면 중복 없는 4자리 난수)
+--          + 신청자 user_id 가 있으면 parent_user_id · student_parents 즉시 자동 연결
+-- ---------------------------------------------------------------------
+create or replace function public.instructor_review_join_request(
+  p_pin text,
+  p_id uuid,
+  p_action text,
+  p_belt text default null,
+  p_class_time text default null,
+  p_shuttle_use boolean default false
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec public.join_requests;
+  rec2 public.join_requests;
+  stu public.students;
+  v_action text := lower(btrim(coalesce(p_action, '')));
+  v_name text;
+  v_belt text;
+  v_time text;
+  v_grade text;
+  v_pin text := '';
+  v_slug text;
+  v_parent_phone text;
+  v_student_phone text;
+  v_shuttle boolean := false;
+  i integer;
+begin
+  if not public._pin_ok(p_pin) then
+    raise exception 'PIN이 올바르지 않습니다.' using errcode = '28000';
+  end if;
+  if v_action not in ('approve', 'reject') then
+    raise exception '알 수 없는 처리입니다: %', p_action using errcode = '22023';
+  end if;
+
+  select * into rec from public.join_requests jr where jr.id = p_id for update;
+  if not found then
+    raise exception '가입 신청을 찾을 수 없습니다.' using errcode = 'P0002';
+  end if;
+  if rec.status <> 'pending' then
+    raise exception '이미 처리된 신청입니다 (%: %)', rec.name, rec.status using errcode = '22023';
+  end if;
+
+  if v_action = 'reject' then
+    update public.join_requests jr
+       set status = 'rejected', reviewed_at = now()
+     where jr.id = p_id
+    returning * into rec2;
+    return jsonb_build_object('ok', true, 'action', 'reject', 'request', to_jsonb(rec2));
+  end if;
+
+  -- ---------- approve ----------
+  v_name := btrim(rec.name);
+  if char_length(v_name) < 1 then
+    raise exception '신청자 이름이 비어 있습니다.' using errcode = '22023';
+  end if;
+
+  v_belt := coalesce(nullif(btrim(coalesce(p_belt, '')), ''), nullif(btrim(coalesce(rec.belt, '')), ''), '무급');
+  if v_belt not in ('무급','5급','4급','3급','2급','1급','초단','2단','3단','4단','5단','6단','7단','8단') then
+    raise exception '단·급수를 확인해 주세요: %', v_belt using errcode = '22023';
+  end if;
+
+  v_time := coalesce(nullif(left(btrim(coalesce(p_class_time, '')), 40), ''), nullif(btrim(coalesce(rec.class_time, '')), ''));
+  v_grade := nullif(btrim(coalesce(rec.grade, '')), '');
+  if rec.class_name = '성인부' then
+    v_grade := coalesce(v_grade, '성인부');
+    v_student_phone := rec.phone;
+    v_parent_phone := null;
+    v_shuttle := false;
+  else
+    v_parent_phone := rec.phone;
+    v_student_phone := null;
+    v_shuttle := coalesce(p_shuttle_use, false);
+  end if;
+
+  -- 출결번호: 희망 번호가 4자리이고 다른 활성 관원이 쓰지 않으면 사용, 아니면 중복 없는 4자리 난수
+  v_pin := btrim(coalesce(rec.desired_pin, ''));
+  if v_pin ~ '^[0-9]{4}$' and not exists (
+    select 1 from public.students s
+     where s.status <> 'left' and coalesce(s.is_active, true) = true and s.student_pin = v_pin
+  ) then
+    -- 희망 번호 사용
+  else
+    v_pin := '';
+    for i in 1..500 loop
+      v_pin := lpad(((random() * 9000)::int + 1000)::text, 4, '0');
+      exit when not exists (
+        select 1 from public.students s
+         where s.status <> 'left' and s.student_pin = v_pin
+      );
+      v_pin := '';
+    end loop;
+    if v_pin = '' then
+      raise exception '출결번호를 자동으로 정하지 못했습니다. 관원 명부에서 직접 정해 주세요.' using errcode = 'P0001';
+    end if;
+  end if;
+
+  v_slug := 's' || substr(md5(random()::text || clock_timestamp()::text), 1, 8);
+
+  insert into public.students (
+    slug, name, grade, class_name, class_time, rank,
+    parent_name, parent_phone, student_phone, student_pin, parent_user_id,
+    mission_points, lifetime_points, level, stars,
+    unlocked_gear, equipped_gear, sticker_log, level_log, status, is_active,
+    shuttle_use
+  ) values (
+    v_slug, v_name, v_grade, rec.class_name, v_time, v_belt,
+    null, v_parent_phone, v_student_phone, v_pin, rec.user_id,
+    0, 0, 1, 0,
+    array['top']::text[],
+    '{"top":true,"hakama":false,"shinai":false,"gasang":false,"gap":false,"tenugui":false,"koteL":false,"koteR":false,"men":false}'::jsonb,
+    '[]'::jsonb, '[]'::jsonb, 'active', true,
+    v_shuttle
+  )
+  returning * into stu;
+
+  -- 신청자 카카오 계정 즉시 자동 연결 (첫 보호자 + 다중 보호자 테이블 모두)
+  if rec.user_id is not null then
+    insert into public.student_parents (student_id, user_id)
+    values (stu.id, rec.user_id)
+    on conflict (student_id, user_id) do nothing;
+  end if;
+
+  update public.join_requests jr
+     set status = 'approved', created_student_id = stu.id, reviewed_at = now()
+   where jr.id = p_id
+  returning * into rec2;
+
+  return jsonb_build_object(
+    'ok', true, 'action', 'approve',
+    'student', to_jsonb(stu),
+    'request', to_jsonb(rec2)
+  );
+end;
+$$;
+grant execute on function public.instructor_review_join_request(text, uuid, text, text, text, boolean) to anon, authenticated;
