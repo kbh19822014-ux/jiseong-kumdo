@@ -1,6 +1,7 @@
 // =====================================================================
 // 진성검도관 학부모 웹앱 · 웹 푸시 발송 Edge Function
 //   - 등·하원 알림(student_id, action) + 성인부 유단자 일괄 공지(mode: "adult_dan", title, body)
+//   - 차량 코스 예정 시각 변동 안내(mode: "shuttle_eta", title?, items:[{student_id, body}] 또는 student_id+body)
 //   - 사범님 PIN(instructor_pin_hash) 자체 검증 → verify_jwt=false 로 배포
 //   - Web Push 암호화: RFC 8291 (aes128gcm) + RFC 8188, VAPID: RFC 8292 ES256
 //   - 404 / 410 응답은 만료 구독으로 보고 push_subscriptions 에서 자동 삭제
@@ -222,6 +223,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!pin) return jsonResp(400, { error: 'pin 이 필요합니다.' });
   if (mode === 'adult_dan') {
     if (!adultTitle || !adultBody) return jsonResp(400, { error: 'title, body 가 필요합니다.' });
+  } else if (mode === 'shuttle_eta') {
+    const rawItems = Array.isArray(body.items) ? body.items : (studentId ? [{ student_id: studentId, body: body.body }] : []);
+    if (!rawItems.length) return jsonResp(400, { error: 'items(student_id, body) 가 필요합니다.' });
+    if (rawItems.length > 60) return jsonResp(400, { error: '한 번에 60명까지 발송할 수 있습니다.' });
   } else if (!/^[0-9a-f-]{36}$/i.test(studentId) || (action !== 'in' && action !== 'out')) {
     return jsonResp(400, { error: 'pin, student_id, action(in|out) 이 필요합니다.' });
   }
@@ -264,6 +269,47 @@ Deno.serve(async (req: Request): Promise<Response> => {
         student_names: (targetStudents || []).map((s: any) => s.name),
         total: (subs || []).length, sent: r.sent, removed: r.removed,
         failed: r.failed.length, failed_items: r.failed,
+      });
+    }
+
+    // ── 차량 코스 예정 시각 변동 안내 (mode: "shuttle_eta") ──
+    //   items: [{ student_id, body }] — 관원별 구독(push_subscriptions) 전부(다중 보호자 포함)에 발송
+    if (mode === 'shuttle_eta') {
+      const rawItems: any[] = Array.isArray(body.items) ? body.items : [{ student_id: studentId, body: body.body }];
+      const etaTitle = (adultTitle || '진성검도관 차량 안내').slice(0, 80);
+      const results: Array<Record<string, any>> = [];
+      let totalSent = 0, totalRemoved = 0, totalFailed = 0, totalSubs = 0;
+      for (const it of rawItems) {
+        const sid = String((it && it.student_id) ?? '').trim();
+        const msgBody = String((it && it.body) ?? '').trim().slice(0, 300);
+        if (!/^[0-9a-f-]{36}$/i.test(sid)) { results.push({ student_id: sid, error: 'bad student_id' }); continue; }
+        if (!msgBody) { results.push({ student_id: sid, error: 'body 가 필요합니다.' }); continue; }
+        const sRows = await restGet(`students?id=eq.${encodeURIComponent(sid)}&select=id,name&limit=1`);
+        if (!sRows.length) { results.push({ student_id: sid, error: '관원을 찾을 수 없습니다.' }); continue; }
+        const subs = await restGet(
+          `push_subscriptions?student_id=eq.${encodeURIComponent(sid)}&select=id,endpoint,p256dh,auth`,
+        ) as SubRow[];
+        const message = {
+          title: etaTitle,
+          body: msgBody,
+          url: '/app.html',
+          icon: '/assets/icon-192.png',
+          badge: '/assets/icon-192.png',
+          tag: `shuttle-eta-${sid}`,
+        };
+        const r = await pushToSubscriptions((subs || []) as SubRow[], enc.encode(JSON.stringify(message)));
+        totalSubs += (subs || []).length;
+        totalSent += r.sent;
+        totalRemoved += r.removed;
+        totalFailed += r.failed.length;
+        results.push({
+          student_id: sid, name: String(sRows[0].name || ''), total: (subs || []).length,
+          sent: r.sent, removed: r.removed, failed: r.failed.length,
+        });
+      }
+      return jsonResp(200, {
+        ok: true, mode: 'shuttle_eta', title: etaTitle,
+        total: totalSubs, sent: totalSent, removed: totalRemoved, failed: totalFailed, results,
       });
     }
 

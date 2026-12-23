@@ -1115,6 +1115,22 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .sh-course-info{font-size:10.5px;font-weight:700;color:var(--muted);line-height:1.4;flex:1;min-width:120px}
 .sh-course-foot .btn{flex:none}
+.sh-course-target{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
+.sh-course-arrive{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:800;color:var(--navy);white-space:nowrap}
+.sh-course-arrive select,.sh-course-arrive input{border:1.5px solid #C9D8EA;border-radius:9px;background:#F8FBFF;padding:5px 6px;font-size:11.5px;font-weight:800;color:var(--navy);font-family:var(--sans);outline:none}
+.sh-course-arrive input{background:#fff;border-color:#E2BF6C}
+.sh-course-arrive-hint{font-size:10px;font-weight:700;color:#8A6A1F;background:#FBF3DE;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.sh-course-summary{margin-top:7px;padding:8px 10px;border-radius:11px;background:linear-gradient(100deg,#17325C,#24508F);color:#fff;display:flex;flex-direction:column;gap:2px;box-shadow:0 5px 12px rgba(15,35,66,.16)}
+.sh-course-summary[hidden]{display:none}
+.sh-course-sum-line{font-size:11.5px;font-weight:800;line-height:1.45;letter-spacing:-.01em}
+.sh-course-sum-meta{font-size:10px;font-weight:600;color:#CBD9EC;line-height:1.4}
+.sh-course-pushrow{margin-top:8px;display:flex;flex-direction:column;gap:3px}
+.sh-course-pushchk{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:var(--navy);cursor:pointer;user-select:none}
+.sh-course-pushchk input{width:16px;height:16px;margin:0;accent-color:#1E3A8A;flex:none}
+.sh-course-pushhint{font-size:10px;font-weight:700;line-height:1.4}
+.sh-course-pushhint.is-on{color:#166534}
+.sh-course-pushhint.is-off{color:#8A6A1F}
+.sh-course-pushhint.is-none{color:var(--muted)}
 
 /* 사범님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
 .sh-order{font-size:10.5px;font-weight:800;color:#fff;background:var(--navy-700);border-radius:999px;padding:2px 8px;white-space:nowrap}
