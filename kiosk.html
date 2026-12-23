@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/kiosk.css">
+<link rel="stylesheet" href="css/kiosk.css?v=20261223a">
 </head>
 <body class="kiosk-body">
 <div class="kiosk-shell" id="kioskShell">
@@ -37,15 +37,15 @@
     </button>
   </header>
 
-  <!-- ===== 사범님 PIN 잠금 화면 ===== -->
-  <section class="k-gate" id="kGate" aria-label="사범님 PIN 확인">
+  <!-- ===== 관장님 PIN 잠금 화면 ===== -->
+  <section class="k-gate" id="kGate" aria-label="관장님 PIN 확인">
     <div class="k-gate-card">
       <span class="k-gate-mark"><img src="assets/jinseong-mark-white.png" alt="진성검도관 珍"></span>
       <p class="k-gate-eyebrow">JINSEONG KENDO · SELF CHECK-IN</p>
-      <h1>사범님 PIN 확인</h1>
-      <p class="k-gate-desc">도장 입구에 설치된 <b>셀프 출결 태블릿</b>입니다.<br>사범님 PIN을 입력하면 화면이 열립니다.</p>
+      <h1>관장님 PIN 확인</h1>
+      <p class="k-gate-desc">도장 입구에 설치된 <b>셀프 출결 태블릿</b>입니다.<br>관장님 PIN을 입력하면 화면이 열립니다.</p>
       <form class="k-gate-form" id="kGateForm" novalidate>
-        <input type="password" id="kGatePin" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="사범님 PIN" autocomplete="off" aria-label="사범님 PIN">
+        <input type="password" id="kGatePin" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="관장님 PIN" autocomplete="off" aria-label="관장님 PIN">
         <button type="submit" class="k-gate-btn">열기</button>
       </form>
       <p class="k-gate-msg" id="kGateMsg" role="alert" hidden></p>
@@ -116,6 +116,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
-<script src="js/kiosk.js?v=20261223b"></script>
+<script src="js/kiosk.js?v=20261223c"></script>
 </body>
 </html>

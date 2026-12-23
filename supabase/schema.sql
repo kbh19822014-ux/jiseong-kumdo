@@ -100,7 +100,7 @@ create table if not exists public.inquiries (
   created_at timestamptz not null default now()
 );
 
--- 6) app_settings : 서버 전용 설정 (사범님 모드 PIN 해시 등) — anon 접근 불가
+-- 6) app_settings : 서버 전용 설정 (관장님 모드 PIN 해시 등) — anon 접근 불가
 create table if not exists public.app_settings (
   key text primary key,
   value text not null
@@ -148,7 +148,7 @@ create policy "album_public_select" on public.album_items
   for select to anon, authenticated
   using (true);
 
--- inquiries: 홈페이지 방문자는 INSERT만 가능 (SELECT 정책 없음 → 목록은 사범님 RPC로만)
+-- inquiries: 홈페이지 방문자는 INSERT만 가능 (SELECT 정책 없음 → 목록은 관장님 RPC로만)
 drop policy if exists "inquiries_public_insert" on public.inquiries;
 create policy "inquiries_public_insert" on public.inquiries
   for insert to anon, authenticated
@@ -172,7 +172,7 @@ grant select on public.notices_schedules, public.album_items to anon, authentica
 -- 3. 함수 (RPC)
 -- ---------------------------------------------------------------------
 
--- 사범님 PIN 검증 (내부용)
+-- 관장님 PIN 검증 (내부용)
 create or replace function public._pin_ok(p_pin text)
 returns boolean
 language sql
@@ -188,7 +188,7 @@ as $$
 $$;
 revoke execute on function public._pin_ok(text) from public, anon, authenticated;
 
--- 사범님 모드 PIN 확인
+-- 관장님 모드 PIN 확인
 create or replace function public.instructor_login(p_pin text)
 returns boolean
 language sql
@@ -335,7 +335,7 @@ end;
 $$;
 grant execute on function public.parent_level_up(uuid) to authenticated;
 
--- 사범님 모드: 전체 관원 + 오늘 출석 상태
+-- 관장님 모드: 전체 관원 + 오늘 출석 상태
 create or replace function public.instructor_roster(p_pin text)
 returns jsonb
 language plpgsql
@@ -371,7 +371,7 @@ end;
 $$;
 grant execute on function public.instructor_roster(text) to anon, authenticated;
 
--- 사범님 모드: 등원/하원/취소/초기화
+-- 관장님 모드: 등원/하원/취소/초기화
 create or replace function public.instructor_attendance_set(p_pin text, p_student_id uuid, p_action text)
 returns jsonb
 language plpgsql
@@ -425,7 +425,7 @@ end;
 $$;
 grant execute on function public.instructor_attendance_set(text, uuid, text) to anon, authenticated;
 
--- 사범님 모드: 관원 정보 패치 (급수/단수, 스티커, 장비, 레벨, 학부모 정보 등)
+-- 관장님 모드: 관원 정보 패치 (급수/단수, 스티커, 장비, 레벨, 학부모 정보 등)
 create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -472,7 +472,7 @@ end;
 $$;
 grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
 
--- 사범님 모드: 접수 문의 목록
+-- 관장님 모드: 접수 문의 목록
 create or replace function public.instructor_inquiries(p_pin text)
 returns jsonb
 language plpgsql
@@ -497,7 +497,7 @@ end;
 $$;
 grant execute on function public.instructor_inquiries(text) to anon, authenticated;
 
--- 사범님 모드: 문의 상태 변경
+-- 관장님 모드: 문의 상태 변경
 create or replace function public.instructor_set_inquiry_status(p_pin text, p_id bigint, p_status text)
 returns boolean
 language plpgsql
@@ -517,7 +517,7 @@ end;
 $$;
 grant execute on function public.instructor_set_inquiry_status(text, bigint, text) to anon, authenticated;
 
--- 사범님 모드: 수련앨범 항목 추가
+-- 관장님 모드: 수련앨범 항목 추가
 create or replace function public.instructor_add_album(
   p_pin text, p_title text, p_comment text, p_class text, p_student_id uuid,
   p_media_type text, p_image_path text default null, p_image_url text default null,
@@ -560,7 +560,7 @@ end;
 $$;
 grant execute on function public.instructor_add_album(text, text, text, text, uuid, text, text, text, text, text, date) to anon, authenticated;
 
--- 사범님 모드: 수련앨범 항목 삭제
+-- 관장님 모드: 수련앨범 항목 삭제
 create or replace function public.instructor_delete_album(p_pin text, p_id uuid)
 returns boolean
 language plpgsql
@@ -745,7 +745,7 @@ end;
 $$;
 grant execute on function public.student_pin_level_up(text, text) to anon, authenticated;
 
--- 6) 사범님 모드: 관원 정보 패치에 student_pin 조회/수정 지원
+-- 6) 관장님 모드: 관원 정보 패치에 student_pin 조회/수정 지원
 create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -803,7 +803,7 @@ end;
 $$;
 grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
 
--- 7) 사범님 모드: 새 관원 등록 (간편번호 비우면 같은 이름과 겹치지 않는 4자리 자동 생성)
+-- 7) 관장님 모드: 새 관원 등록 (간편번호 비우면 같은 이름과 겹치지 않는 4자리 자동 생성)
 create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -991,10 +991,10 @@ insert into public.students (
 )
 on conflict (slug) do nothing;
 
--- (2026-12-23) 초기 샘플 공지·일정 시드는 삭제했습니다. 공지·일정은 앱(사범님 모드)에서 등록합니다.
+-- (2026-12-23) 초기 샘플 공지·일정 시드는 삭제했습니다. 공지·일정은 앱(관장님 모드)에서 등록합니다.
 -- 앱(app.js)은 샘플 데이터 없이 notices_schedules 테이블에서만 공지·일정을 불러옵니다.
 
--- (2026-12-23) 초기 샘플 수련앨범 시드도 삭제했습니다. 앨범은 앱(사범님 모드)에서 올린 사진·영상만 보여 줍니다.
+-- (2026-12-23) 초기 샘플 수련앨범 시드도 삭제했습니다. 앨범은 앱(관장님 모드)에서 올린 사진·영상만 보여 줍니다.
 -- 앱(app.js)은 샘플 데이터 없이 album_items 테이블에서만 수련앨범을 불러옵니다.
 
 -- =====================================================================
@@ -1314,7 +1314,7 @@ end;
 $$;
 grant execute on function public.my_schedule_applications(uuid[], text, text) to anon, authenticated;
 
--- 7) 사범님 모드: 새 일정 등록 (대회 · 승단심사 · 강습회 · 행사 · 휴관)
+-- 7) 관장님 모드: 새 일정 등록 (대회 · 승단심사 · 강습회 · 행사 · 휴관)
 create or replace function public.instructor_add_schedule(
   p_pin text,
   p_title text,
@@ -1375,7 +1375,7 @@ end;
 $$;
 grant execute on function public.instructor_add_schedule(text, text, date, text, text, text, text, boolean, integer, boolean) to anon, authenticated;
 
--- 8) 사범님 모드: 일정별 참가 신청 명단 (연락처 · 급수 · 도시락 여부)
+-- 8) 관장님 모드: 일정별 참가 신청 명단 (연락처 · 급수 · 도시락 여부)
 create or replace function public.instructor_schedule_applications(
   p_pin text,
   p_schedule_id bigint default null
@@ -1455,7 +1455,7 @@ alter table public.shuttle_locations enable row level security;
 revoke all on public.shuttle_locations from anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 4) 사범님 모드: 셀프 출결 체크인 (4자리 출결번호 또는 관원 id)
+-- 4) 관장님 모드: 셀프 출결 체크인 (4자리 출결번호 또는 관원 id)
 --    등원 전 → 등원 완료(in) / 등원 중 → 하원 완료(out) / 하원 후 → done
 -- ---------------------------------------------------------------------
 create or replace function public.instructor_checkin(
@@ -2082,7 +2082,7 @@ $$;
 grant execute on function public.my_shuttle_requests(uuid[], text, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 6) 사범님 모드: 변경 신청 목록 (대기 우선 · 최근 처리 3일 이내)
+-- 6) 관장님 모드: 변경 신청 목록 (대기 우선 · 최근 처리 3일 이내)
 -- ---------------------------------------------------------------------
 create or replace function public.instructor_shuttle_requests(p_pin text)
 returns jsonb
@@ -2122,7 +2122,7 @@ $$;
 grant execute on function public.instructor_shuttle_requests(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 7) 사범님 모드: 변경 신청 승인(자동 반영) / 반려
+-- 7) 관장님 모드: 변경 신청 승인(자동 반영) / 반려
 --    · is_permanent = true  → students 기본값(class_time · shuttle_route · shuttle_stop) 변경
 --    · is_permanent = false → 오늘 날짜 shuttle_daily 의 temp_* 에만 반영 (students 는 그대로)
 -- ---------------------------------------------------------------------
@@ -2214,7 +2214,7 @@ $$;
 grant execute on function public.instructor_resolve_shuttle_request(text, uuid, boolean) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- 8) 사범님 모드: 오늘 차량 코스 저장 (순번 · 예정 시각 · 좌표 일괄 저장)
+-- 8) 관장님 모드: 오늘 차량 코스 저장 (순번 · 예정 시각 · 좌표 일괄 저장)
 --    p_items = [ {"student_id": "...", "stop_order": 1, "eta_time": "15:40", "stop_lat": null, "stop_lng": null}, ... ]
 -- ---------------------------------------------------------------------
 create or replace function public.instructor_save_shuttle_course(
@@ -2457,7 +2457,7 @@ alter table public.students drop constraint if exists students_workshop_count_ch
 alter table public.students add constraint students_workshop_count_check
   check (workshop_count >= 0 and workshop_count <= 4);
 
--- 2) 사범님 모드: 관원 정보 수정에 승단 조건 필드 저장 지원
+-- 2) 관장님 모드: 관원 정보 수정에 승단 조건 필드 저장 지원
 create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -2577,7 +2577,7 @@ end;
 $$;
 grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
 
--- 3) 사범님 모드: 새 관원 등록에도 승단 조건 필드 저장 지원
+-- 3) 관장님 모드: 새 관원 등록에도 승단 조건 필드 저장 지원
 create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -2752,7 +2752,7 @@ end;
 $$;
 grant execute on function public.update_my_dan_info(uuid, date, integer, text, text, text) to anon, authenticated;
 
--- 5) 사범님 모드: 오늘 차량 탑승 명단에 아이(관원) 연락처(student_phone) 반환
+-- 5) 관장님 모드: 오늘 차량 탑승 명단에 아이(관원) 연락처(student_phone) 반환
 create or replace function public.instructor_shuttle_roster(p_pin text, p_ride_date date)
 returns jsonb
 language plpgsql
@@ -2804,7 +2804,7 @@ end;
 $$;
 grant execute on function public.instructor_shuttle_roster(text, date) to anon, authenticated;
 
--- 6) 사범님 모드: 일정별 참가 신청 현황에 아이(관원) 연락처(student_phone) 반환
+-- 6) 관장님 모드: 일정별 참가 신청 현황에 아이(관원) 연락처(student_phone) 반환
 create or replace function public.instructor_schedule_applications(p_pin text, p_schedule_id bigint default null)
 returns jsonb
 language plpgsql
@@ -2893,7 +2893,7 @@ alter table public.students drop constraint if exists students_shuttle_time_fmt;
 alter table public.students add constraint students_shuttle_time_fmt
   check (shuttle_time is null or shuttle_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
 
--- 2) 사범님 모드: 관원 정보 수정에 고정 탑승 시간 저장 지원
+-- 2) 관장님 모드: 관원 정보 수정에 고정 탑승 시간 저장 지원
 create or replace function public.instructor_update_student(p_pin text, p_student_id uuid, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -3027,7 +3027,7 @@ end;
 $$;
 grant execute on function public.instructor_update_student(text, uuid, jsonb) to anon, authenticated;
 
--- 3) 사범님 모드: 새 관원 등록에도 고정 탑승 시간 저장 지원
+-- 3) 관장님 모드: 새 관원 등록에도 고정 탑승 시간 저장 지원
 create or replace function public.instructor_add_student(p_pin text, p_patch jsonb)
 returns jsonb
 language plpgsql
@@ -3158,7 +3158,7 @@ end;
 $$;
 grant execute on function public.instructor_add_student(text, jsonb) to anon, authenticated;
 
--- 4) 사범님 모드: 오늘 차량 명단 RPC에 고정 탑승 시간(shuttle_time) 반환
+-- 4) 관장님 모드: 오늘 차량 명단 RPC에 고정 탑승 시간(shuttle_time) 반환
 create or replace function public.instructor_shuttle_roster(p_pin text, p_ride_date date)
 returns jsonb
 language plpgsql
@@ -4216,7 +4216,7 @@ $$;
 grant execute on function public.delete_push_subscription(uuid, text, text, text) to anon, authenticated;
 -- =====================================================================
 -- 진성검도관 · 등원 시 출석 스티커 +1 자동 적립 (2026-12-23)
---   - instructor_checkin(키오스크) · instructor_attendance_set(사범님 모드)의
+--   - instructor_checkin(키오스크) · instructor_attendance_set(관장님 모드)의
 --     등원('in') 처리에서 1일 1회 '출석 등원' 스티커 +1 (mission_points · lifetime_points · stars)
 --   - mission_points 5·10·…·40 도달 시 장비 자동 해금 + 자동 장착
 -- =====================================================================
@@ -4302,7 +4302,7 @@ end;
 $$;
 grant execute on function public._award_checkin_sticker(uuid, date) to anon, authenticated;
 
--- 1) 사범님 모드: 등원 처리 시 출석 스티커 +1
+-- 1) 관장님 모드: 등원 처리 시 출석 스티커 +1
 create or replace function public.instructor_attendance_set(p_pin text, p_student_id uuid, p_action text)
 returns jsonb
 language plpgsql
@@ -4713,7 +4713,7 @@ grant execute on function public.instructor_monthly_stats(text, text) to anon, a
 -- 프로젝트: trrakwgrfysztxmblfqo (idempotent · 2026-12-23)
 --   · join_requests : 카카오 로그인한 신청자의 신규 관원 등록 신청
 --   · submit_join_request / my_join_requests  (로그인 학부모)
---   · instructor_list_join_requests / instructor_review_join_request (사범님 PIN)
+--   · instructor_list_join_requests / instructor_review_join_request (관장님 PIN)
 --   · 승인 시 students INSERT + student_parents(student_id, user_id) 자동 연결
 -- =====================================================================
 
@@ -4871,7 +4871,7 @@ $$;
 grant execute on function public.my_join_requests() to authenticated;
 
 -- ---------------------------------------------------------------------
--- 4) instructor_list_join_requests : 사범님 PIN 검증 후 대기(pending) + 최근 처리 건
+-- 4) instructor_list_join_requests : 관장님 PIN 검증 후 대기(pending) + 최근 처리 건
 -- ---------------------------------------------------------------------
 create or replace function public.instructor_list_join_requests(p_pin text)
 returns jsonb

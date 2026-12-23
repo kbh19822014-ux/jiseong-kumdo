@@ -1,6 +1,6 @@
 /* =========================================================
    진성검도관 셀프 출결 태블릿 (kiosk.html)
-   - 사범님 PIN(0606)은 instructor_roster 로 검증 후 localStorage 에 유지
+   - 관장님 PIN(0606)은 instructor_roster 로 검증 후 localStorage 에 유지
    - 0~9 숫자 키패드로 4자리 출결번호(student_pin) 입력 → 등원/하원 자동 처리
    - 처리 : instructor_checkin RPC + send-push Edge Function (학부모/아이 폰 웹 푸시)
    - 이름 검색 · 부별 빠른 선택 보조
@@ -13,7 +13,7 @@
     ? window.supabase.createClient(CFG.url, CFG.anonKey)
     : null;
 
-  var SESSION_KEY = 'jinseong-kiosk-session-v1';   // { pin } — 사범님 PIN 유지
+  var SESSION_KEY = 'jinseong-kiosk-session-v1';   // { pin } — 관장님 PIN 유지
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
   var K = {
@@ -84,7 +84,7 @@
     if (el) el.textContent = (n.getMonth() + 1) + '월 ' + n.getDate() + '일 (' + WEEK[n.getDay()] + ') ' + pad(n.getHours()) + ':' + pad(n.getMinutes());
   }
 
-  /* ---------- 사범님 PIN 잠금 게이트 ---------- */
+  /* ---------- 관장님 PIN 잠금 게이트 ---------- */
   function loadSessionPin() {
     try {
       var raw = localStorage.getItem(SESSION_KEY);
@@ -117,7 +117,7 @@
   function gateSubmit(e) {
     e.preventDefault();
     var pin = ($('#kGatePin').value || '').trim();
-    if (!/^\d{2,8}$/.test(pin)) { gateShow('사범님 PIN을 입력해 주세요.'); return; }
+    if (!/^\d{2,8}$/.test(pin)) { gateShow('관장님 PIN을 입력해 주세요.'); return; }
     var btn = $('#kGateForm button[type="submit"]');
     if (btn) btn.disabled = true;
     rpc('instructor_roster', { p_pin: pin }).then(function (data) {
@@ -225,7 +225,7 @@
     if (!matches.length) {
       var box = $('#kDots');
       if (box) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); }
-      setDisplayMsg('등록되지 않은 번호예요. 이름으로 찾거나 사범님께 문의해 주세요.');
+      setDisplayMsg('등록되지 않은 번호예요. 이름으로 찾거나 관장님께 문의해 주세요.');
       K.entry = '';
       setTimeout(function () {
         if (!K.entry) $all('#kDots i').forEach(function (d) { d.classList.remove('on'); });

@@ -1,5 +1,5 @@
 /* =========================================================
-   진성검도관 학부모 웹앱 (등·하원 · 일정 · 수련앨범 · 공지 · 미션·장비 · 사범님 모드)
+   진성검도관 학부모 웹앱 (등·하원 · 일정 · 수련앨범 · 공지 · 미션·장비 · 관장님 모드)
    Supabase 실서버 연동: 로그인 전에는 체험 모드, 카카오 로그인 후 실데이터
    ========================================================= */
 (function () {
@@ -120,7 +120,7 @@
   var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단', '5단', '6단', '7단', '8단'];
   var LEVEL_NAMES = ['초심자', '수련생', '검객', '사범후보', '명인'];
   var PRAISE_REASONS = ['예의바른 인사', '큰 목소리 기합', '기본기 자세', '정리정돈'];
-  var TAB_LABEL = { home: '홈', schedule: '일정안내', mission: '장비·미션', album: '수련앨범', admin: '사범님' };
+  var TAB_LABEL = { home: '홈', schedule: '일정안내', mission: '장비·미션', album: '수련앨범', admin: '관장님' };
 
   var GEAR = [
     { id: 'top',     name: '도복 상의', sub: '기본 지급 · 진성관 흰 도복 상의', req: 0 },
@@ -767,7 +767,7 @@
     if (att.status === 'in') {
       badge = '<span class="status-badge in">수련 중</span>';
       sTitle = '수련 중이에요';
-      sSub = '사범님과 함께 수련하고 있어요';
+      sSub = '관장님과 함께 수련하고 있어요';
       sTimeVal = att.inTime || '--:--'; sTimeLabel = '등원';
       sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4.5 20 12l-7 7.5"/><path d="M4 12h15"/></svg>';
     } else if (att.status === 'out') {
@@ -977,7 +977,7 @@
     } else {
       badge = '<span class="status-badge none">출석 전</span>';
       sTitle = '오늘 수련 출석 전';
-      sSub = startTime ? ('오늘 수련은 ' + kid.classTime + '에 시작합니다') : '사범님이 출석을 처리하면 여기에 표시됩니다';
+      sSub = startTime ? ('오늘 수련은 ' + kid.classTime + '에 시작합니다') : '관장님이 출석을 처리하면 여기에 표시됩니다';
       sTimeVal = startTime || '--:--'; sTimeLabel = '수련 시작';
       sIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
     }
@@ -1311,7 +1311,7 @@
         p_is_permanent: isPermanent
       });
     }).then(function () {
-      showToast('변경 신청을 보냈어요 · 사범님 승인을 기다립니다');
+      showToast('변경 신청을 보냈어요 · 관장님 승인을 기다립니다');
       if (reasonEl) reasonEl.value = '';
       form.hidden = true;
       var tg = $('#shReqToggle');
@@ -1545,7 +1545,7 @@
           '<button type="button" data-shuttle="ride">🚌 차량 탑승</button>' +
           '<button type="button" data-shuttle="pickup">🚶 직접 등하원</button>' +
         '</div>' +
-        '<p class="sh-hint">오늘 등원 방법을 골라 주세요. 바꾼 내용은 사범님 차량 명단에 바로 반영됩니다.</p>' +
+        '<p class="sh-hint">오늘 등원 방법을 골라 주세요. 바꾼 내용은 관장님 차량 명단에 바로 반영됩니다.</p>' +
         '<div class="sh-req-head">' +
           '<button type="button" class="sh-req-toggle" id="shReqToggle" aria-expanded="false" aria-controls="shReqForm">✏️ 탑승 위치 · 시간 변경 신청</button>' +
         '</div>' +
@@ -1778,7 +1778,7 @@
     } else if (realMode) {
       var lg = (dbAttendance[state.activeKid] || {})[isoDate(now).slice(0, 8) + pad(day)];
       if (lg) {
-        if (lg.status === 'absent') text = '<b>결석</b> · 사범님 확인 완료';
+        if (lg.status === 'absent') text = '<b>결석</b> · 관장님 확인 완료';
         else text = '<b>출석</b>' + (lg.inTime ? ' · ' + lg.inTime + ' ' + wIn : '') + (lg.outTime ? ' · ' + lg.outTime + ' ' + wOut : '');
       } else if (isHoliday) text = '<b>휴관</b> · 성탄절';
       else if (dow === 0) text = '<b>휴관</b> · 일요일';
@@ -1787,7 +1787,7 @@
     } else if (d < now) {
       if (isHoliday) text = '<b>휴관</b> · 성탄절';
       else if (dow === 0) text = '<b>휴관</b> · 일요일';
-      else if (kid.absences.indexOf(day) >= 0) text = '<b>결석</b> · 사범님 확인 완료';
+      else if (kid.absences.indexOf(day) >= 0) text = '<b>결석</b> · 관장님 확인 완료';
       else text = '<b>출석</b> · 수련 완료';
     } else {
       if (isHoliday) text = '<b>휴관 예정</b> · 성탄절';
@@ -2089,7 +2089,7 @@
       list.innerHTML = '';
       var emptyText = $('#albumEmptyText');
       if (emptyText) {
-        emptyText.textContent = items.length ? '조건에 맞는 수련 기록이 없습니다.' : '아직 올라온 수련 사진·영상이 없습니다. 사범님이 올려 주시면 여기에 보여 드릴게요.';
+        emptyText.textContent = items.length ? '조건에 맞는 수련 기록이 없습니다.' : '아직 올라온 수련 사진·영상이 없습니다. 관장님이 올려 주시면 여기에 보여 드릴게요.';
       }
       $('#albumEmpty').hidden = false;
       return;
@@ -2120,7 +2120,7 @@
         '</div>' +
         '<div class="coach-note">' +
           '<span class="coach-avatar">師</span>' +
-          '<div><small>사범님 코멘트</small><p>' + esc(it.comment) + '</p></div>' +
+          '<div><small>관장님 코멘트</small><p>' + esc(it.comment) + '</p></div>' +
         '</div>' +
       '</div>' +
     '</button>';
@@ -2743,7 +2743,7 @@
             '</li>';
           }).join('') + '</ul>' +
           (logs.length > 5 ? '<button type="button" class="log-more" id="stickerLogMore">' + (ui.logExpanded ? '접기 ▴' : '전체 ' + logs.length + '건 보기 ▾') + '</button>' : '')
-        : '<div class="log-empty">아직 받은 칭찬 스티커가 없어요. 사범님 모드에서 칭찬 스티커를 받아 보세요.</div>') +
+        : '<div class="log-empty">아직 받은 칭찬 스티커가 없어요. 관장님 모드에서 칭찬 스티커를 받아 보세요.</div>') +
     '</article>';
 
     $('#gearCount').textContent = unlockedN + '/9';
@@ -2795,7 +2795,7 @@
     if (lu) lu.addEventListener('click', function () { doLevelUp(kidId); });
   }
 
-  /* =============== 사범님 모드 (PIN 잠금 · 실서버 RPC) =============== */
+  /* =============== 관장님 모드 (PIN 잠금 · 실서버 RPC) =============== */
   function rpcCall(name, params) {
     if (!sb) return Promise.reject(new Error('서버 설정 없음'));
     return sb.rpc(name, params).then(function (res) {
@@ -2813,7 +2813,7 @@
     renderAdminDemo();
   }
 
-  /* ----- 사범님 모드: 신규 관원 가입 신청 (대기 목록 · 승인/반려) ----- */
+  /* ----- 관장님 모드: 신규 관원 가입 신청 (대기 목록 · 승인/반려) ----- */
   function loadJoinRequests() {
     if (!sb || !ADMIN.pin) return Promise.resolve();
     return rpcCall('instructor_list_join_requests', { p_pin: ADMIN.pin }).then(function (data) {
@@ -2957,7 +2957,7 @@
       return '<option value="' + esc(r) + '"' + (cur === r ? ' selected' : '') + '>' + esc(r) + '</option>';
     }).join('');
   }
-  // 사범님 명부용: 표준 권역 + ✏️ 직접 입력 (cur 이 비표준이면 '직접 입력' 선택 상태)
+  // 관장님 명부용: 표준 권역 + ✏️ 직접 입력 (cur 이 비표준이면 '직접 입력' 선택 상태)
   function shuttleRouteOptionsEx(cur) {
     var isCustom = !!cur && SHUTTLE_ROUTES.indexOf(cur) < 0;
     return '<option value="">권역 선택</option>' + SHUTTLE_ROUTES.map(function (r) {
@@ -2977,7 +2977,7 @@
     el.classList.toggle('is-ok', !!text && !isError);
   }
 
-  /* ----- 사범님 서브 탭 (출석·명부 / 차량·코스 / 월간 통계 / 공지·앨범 / 관원 등록) ----- */
+  /* ----- 관장님 서브 탭 (출석·명부 / 차량·코스 / 월간 통계 / 공지·앨범 / 관원 등록) ----- */
   function showAdminSec(name) {
     var tabs = $all('#adminSubtabs [data-admin-tab]');
     var secs = $all('#adminBody [data-admin-sec]');
@@ -3046,7 +3046,7 @@
       '</tbody></table>' +
       '<div class="stats-extra"><span>🚌 차량 이용 관원 <b>' + (s.shuttle_children || 0) + '명</b> <small>(유초등부)</small></span></div>';
   }
-  /* ----- 사범님 모드: 오늘 출석 · 관원 명부 공통 도우미 ----- */
+  /* ----- 관장님 모드: 오늘 출석 · 관원 명부 공통 도우미 ----- */
   function adminActiveRoster() { return (ADMIN.roster || []).filter(function (s) { return s.is_active !== false; }); }
   function adminInactiveRoster() { return (ADMIN.roster || []).filter(function (s) { return s.is_active === false; }); }
   function adminNameCmp(a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ko'); }
@@ -3584,7 +3584,7 @@
     });
   }
 
-  /* ----- 사범님 모드: 관원 연락처(학부모/보호자 · 아이/관원) 저장 ----- */
+  /* ----- 관장님 모드: 관원 연락처(학부모/보호자 · 아이/관원) 저장 ----- */
   function saveStudentContact(kidId, patch) {
     var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
     if (!rs) return;
@@ -3601,7 +3601,7 @@
       .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
   }
 
-  /* ----- 사범님 모드: 성인부 유단자 단증일 · 강습회 횟수 저장 ----- */
+  /* ----- 관장님 모드: 성인부 유단자 단증일 · 강습회 횟수 저장 ----- */
   function saveStudentDan(kidId, patch) {
     var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
     if (!rs) return;
@@ -3614,7 +3614,7 @@
       .catch(function (e) { showToast(e.message); adminRefreshRoster(); });
   }
 
-  /* ----- 사범님 모드: 관원 차량 이용 설정 · 오늘 차량 탑승 명단 · 실시간 운행 ----- */
+  /* ----- 관장님 모드: 관원 차량 이용 설정 · 오늘 차량 탑승 명단 · 실시간 운행 ----- */
   function saveStudentShuttle(kidId, patch) {
     var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
     if (!rs) return;
@@ -3773,7 +3773,7 @@
     box.innerHTML = groupsHtml + offHtml;
   }
 
-  /* ----- 사범님 모드: 탑승 위치 · 시간 변경 신청 목록 (승인 자동 반영 · 반려) ----- */
+  /* ----- 관장님 모드: 탑승 위치 · 시간 변경 신청 목록 (승인 자동 반영 · 반려) ----- */
   function renderAdminShuttleReqs() {
     var box = $('#adminShuttleReqs');
     if (!box) return;
@@ -3850,7 +3850,7 @@
       });
   }
 
-  /* ----- 사범님 모드: 오늘 차량 코스 짜기 (순번 ▲▼ · 예정 시각 · 최단거리 자동 코스) ----- */
+  /* ----- 관장님 모드: 오늘 차량 코스 짜기 (순번 ▲▼ · 예정 시각 · 최단거리 자동 코스) ----- */
   function buildCourseFromRows() {
     var rows = ADMIN_SHUTTLE.rows || [];
     var ride = rows.filter(rowRidesToday);
@@ -4473,7 +4473,7 @@
     if (!silent && wasTracking) showToast('🚌 차량 운행을 종료했습니다');
   }
 
-  /* ----- 사범님 모드: 관원 간편번호(4자리) 변경 · 새 관원 등록 ----- */
+  /* ----- 관장님 모드: 관원 간편번호(4자리) 변경 · 새 관원 등록 ----- */
   function saveStudentPin(kidId, pin) {
     var rs = (ADMIN.roster || []).filter(function (x) { return x.id === kidId; })[0];
     if (!rs) return;
@@ -4533,7 +4533,7 @@
     var pin = ($('#akPin').value || '').replace(/\D/g, '');
     if (!name) { fail('관원 이름을 입력해 주세요'); $('#akName').focus(); return; }
     if (pin && !/^[0-9]{4}$/.test(pin)) { fail('간편번호는 숫자 4자리로 입력해 주세요'); $('#akPin').focus(); return; }
-    if (!sb || !ADMIN.unlocked) { fail('서버 연결 후 사범님 모드에서 등록할 수 있습니다'); return; }
+    if (!sb || !ADMIN.unlocked) { fail('서버 연결 후 관장님 모드에서 등록할 수 있습니다'); return; }
     var klass = $('#akClass').value;
     var gradeVal = ($('#akGrade').value || '').trim();
     if (klass === '성인부' && !gradeVal) gradeVal = '성인부';
@@ -4627,7 +4627,7 @@
     if (time) time.placeholder = adult ? '예) 20:00 – 21:30' : '예) 16:00 – 17:00';
   }
 
-  /* ----- 사범님 모드: 새 일정 등록 · 일정별 참가 신청 현황 ----- */
+  /* ----- 관장님 모드: 새 일정 등록 · 일정별 참가 신청 현황 ----- */
   function syncAddSchedTypeUI() {
     var type = $('#asType');
     if (!type) return;
@@ -4650,7 +4650,7 @@
     if (!title) { fail('대회명(일정명)을 입력해 주세요'); $('#asTitle').focus(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('일정 날짜를 선택해 주세요'); $('#asDate').focus(); return; }
     if (fee > 10000000) { fail('참가비는 1,000만원 이하로 입력해 주세요'); $('#asFee').focus(); return; }
-    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 사범님 모드에서 등록할 수 있습니다'); return; }
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 관장님 모드에서 등록할 수 있습니다'); return; }
     var allowApply = $('#asAllowApply').checked && type !== 'closed';
     var lunchOption = $('#asLunch').checked && allowApply;
     var btn = e.target.querySelector('button[type="submit"]');
@@ -4730,7 +4730,7 @@
     }).join('');
   }
 
-  /* ----- 사범님 모드: 성인부 유단자 푸시 발송 (send-push · mode adult_dan) ----- */
+  /* ----- 관장님 모드: 성인부 유단자 푸시 발송 (send-push · mode adult_dan) ----- */
   function handleAdultPushSubmit(e) {
     e.preventDefault();
     var msgEl = $('#adultPushMsg');
@@ -4740,7 +4740,7 @@
     var bodyText = ($('#apBody').value || '').trim();
     if (!title) { fail('제목을 입력해 주세요'); $('#apTitle').focus(); return; }
     if (!bodyText) { fail('내용을 입력해 주세요'); $('#apBody').focus(); return; }
-    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 사범님 모드에서 보낼 수 있습니다'); return; }
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 관장님 모드에서 보낼 수 있습니다'); return; }
     var btn = e.target.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
     sb.functions.invoke('send-push', { body: { pin: ADMIN.pin, mode: 'adult_dan', title: title, body: bodyText } })
@@ -4809,7 +4809,7 @@
       ADMIN.unlocked = true;
       ADMIN.pin = pin;
       var inp = $('#adminPinInput'); if (inp) inp.value = '';
-      showToast('사범님 모드 잠금이 해제되었습니다');
+      showToast('관장님 모드 잠금이 해제되었습니다');
       if (sb) {
         Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
       } else {
@@ -5083,7 +5083,7 @@
     var k = KIDS[kidId];
     if (realMode && sb) {
       if (g.unlocked.indexOf(gearId) < 0) {
-        showToast("'" + it.name + "'는 아직 해금 전이에요. 사범님께 칭찬 스티커를 받으면 열려요");
+        showToast("'" + it.name + "'는 아직 해금 전이에요. 관장님께 칭찬 스티커를 받으면 열려요");
         return;
       }
       if (gearId === 'top' && g.equipped.top) {
@@ -5202,7 +5202,7 @@
     var comment = $('#upComment').value.trim();
     var videoUrl = (($('#upVideoUrl') && $('#upVideoUrl').value) || '').trim();
     if (!comment) {
-      showToast('사범님 코멘트를 적어 주세요');
+      showToast('관장님 코멘트를 적어 주세요');
       $('#upComment').focus();
       return;
     }
@@ -5571,9 +5571,9 @@
     if (!el) return;
     if (realMode && PIN_SESSION && !authSession) {
       var adult = kidIsAdult(state.activeKid);
-      el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 사범님이 ' + (adult ? '출석을' : '등원·하원을') + ' 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+      el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 관장님이 ' + (adult ? '출석을' : '등원·하원을') + ' 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else if (realMode) {
-      el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 사범님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+      el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 관장님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else {
       el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 관원의 등·하원이 실시간으로 연결됩니다.</span>';
     }
@@ -5827,7 +5827,7 @@
       if (!PIN_SESSION || PIN_SESSION.pin !== ps.pin) return;
       if (!data || !data.student) {
         pinLogout(true);
-        showToast('간편 로그인이 해제되었습니다. 사범님께 문의해 주세요');
+        showToast('간편 로그인이 해제되었습니다. 관장님께 문의해 주세요');
         return;
       }
       applyPinData(data);
@@ -6324,7 +6324,7 @@
       if (!document.hidden && authSession && JOIN.loaded) loadMyJoinRequests();
     });
 
-    // 사범님 모드 PIN 잠금
+    // 관장님 모드 PIN 잠금
     var pinForm = $('#adminPinForm');
     if (pinForm) pinForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -6333,7 +6333,7 @@
       unlockAdmin(pin);
     });
     var lockBtn = $('#adminLockBtn');
-    if (lockBtn) lockBtn.addEventListener('click', function () { lockAdmin(); showToast('사범님 모드를 잠갔습니다'); });
+    if (lockBtn) lockBtn.addEventListener('click', function () { lockAdmin(); showToast('관장님 모드를 잠갔습니다'); });
 
     // 일정 토글
     $all('.seg-toggle button').forEach(function (b) {
@@ -6387,7 +6387,7 @@
       if (e.key === 'Escape' && danModalEl && !danModalEl.hidden) closeDanModal();
     });
 
-    // 사범님 모드
+    // 관장님 모드
     $('#resetAttendanceBtn').addEventListener('click', function () {
       state.attendance = clone(DEFAULT_STATE.attendance);
       saveState();
@@ -6427,7 +6427,7 @@
     loadNoticesFromDB();
     loadAlbumFromDB();
     authInit();
-    // 초등부 차량: 학부모 화면 실시간 위치 10초 재조회 · 사범님 화면 차량 명단 10초 재조회
+    // 초등부 차량: 학부모 화면 실시간 위치 10초 재조회 · 관장님 화면 차량 명단 10초 재조회
     startShuttleLivePolling();
     setInterval(function () {
       if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && !document.hidden) loadInstructorShuttle();

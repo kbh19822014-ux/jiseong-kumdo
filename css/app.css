@@ -734,7 +734,7 @@ ul{margin:0;padding:0;list-style:none}
 .gear-btn.is-locked{background:#E9EEF5;color:#8A98AC;cursor:default}
 .gear-btn.is-static{background:#EEF2F8;color:var(--navy-700);cursor:default}
 
-/* ---------- 사범님 모드: 급수 변경 · 스티커 지급 ---------- */
+/* ---------- 관장님 모드: 급수 변경 · 스티커 지급 ---------- */
 .roster-meta{display:flex;align-items:center;gap:8px;margin-top:10px}
 .rank-select{flex:1;display:flex;align-items:center;gap:7px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:6px 8px 6px 10px;min-width:0}
 .rank-select span{font-size:10.5px;font-weight:800;color:var(--navy-700);white-space:nowrap}
@@ -783,7 +783,7 @@ ul{margin:0;padding:0;list-style:none}
 #pinCode{letter-spacing:.35em;text-align:center;font-weight:800;font-size:15px}
 #pinCode::placeholder{letter-spacing:0;font-weight:600;font-size:12.5px}
 
-/* ---------- 사범님 모드: 관원 간편번호 · 새 관원 등록 ---------- */
+/* ---------- 관장님 모드: 관원 간편번호 · 새 관원 등록 ---------- */
 .roster-pin{display:flex;align-items:center;gap:7px;margin-top:8px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:6px 8px 6px 10px}
 .roster-pin label{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .roster-pin span{font-size:10.5px;font-weight:800;color:var(--navy-700);white-space:nowrap;line-height:1.25}
@@ -795,7 +795,7 @@ ul{margin:0;padding:0;list-style:none}
 .add-kid-card .seg-head{margin-bottom:12px}
 .add-kid-form .field-row{margin-bottom:0}
 
-/* ---------- 사범님 모드 잠금 ---------- */
+/* ---------- 관장님 모드 잠금 ---------- */
 .admin-lock{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:22px 18px}
 .admin-lock[hidden]{display:none}
 .admin-lock .lock-ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--navy-100)}
@@ -908,7 +908,7 @@ ul{margin:0;padding:0;list-style:none}
 .btn-apply-cancel{align-self:flex-start;border:1px solid #BFE3CF;background:#fff;color:#166A45;border-radius:10px;padding:6px 11px;font-family:var(--sans);font-size:11.5px;font-weight:800;cursor:pointer}
 .btn-apply-cancel:hover{background:#E8F5EE}
 
-/* 사범님 모드: 새 일정 등록 체크박스 · 신청 현황 */
+/* 관장님 모드: 새 일정 등록 체크박스 · 신청 현황 */
 .sched-checks{display:flex;flex-wrap:wrap;gap:8px 14px;margin:2px 0 11px}
 .chk{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:var(--navy-700);background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:8px 11px;cursor:pointer}
 .chk input{width:16px;height:16px;accent-color:var(--navy)}
@@ -978,7 +978,7 @@ ul{margin:0;padding:0;list-style:none}
 .sh-pin--car{background:#E2A63A;color:#3A2600;font-size:16px;animation:shBob .9s ease-in-out infinite alternate}
 @keyframes shBob{from{transform:translateY(-3px)}to{transform:translateY(2px)}}
 
-/* 사범님 모드: 오늘 차량 탑승 명단 · 운행 토글 */
+/* 관장님 모드: 오늘 차량 탑승 명단 · 운행 토글 */
 .admin-shuttle-card{padding:14px 15px}
 .admin-shuttle-card .seg-head{margin-bottom:10px}
 .shuttle-drive{display:flex;align-items:center;gap:10px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:14px;padding:10px 11px;margin-bottom:11px;flex-wrap:wrap}
@@ -1009,7 +1009,7 @@ ul{margin:0;padding:0;list-style:none}
 .sh-row a{font-size:11px;font-weight:800;color:var(--navy);text-decoration:underline}
 .sh-row .sh-stop{flex-basis:100%;font-size:10.5px;font-weight:600;color:var(--muted)}
 
-/* 사범님 모드: 관원 명부 · 새 관원 등록 차량 설정 */
+/* 관장님 모드: 관원 명부 · 새 관원 등록 차량 설정 */
 .shuttle-fields{background:#F8FAFD;border:1px solid #E6EDF6;border-radius:13px;padding:10px 11px 1px;margin-bottom:11px}
 .shuttle-fields .chk--shuttle{margin-bottom:9px}
 .chk--shuttle{background:#fff}
@@ -1068,7 +1068,7 @@ ul{margin:0;padding:0;list-style:none}
 .sh-req-status.approved{background:var(--green-soft);color:#166A45}
 .sh-req-status.rejected{background:var(--red-soft);color:#A23A28}
 
-/* 사범님: 변경 신청 목록 */
+/* 관장님: 변경 신청 목록 */
 .shuttle-reqs{margin-bottom:11px;border:1px solid #E6EDF6;border-radius:14px;padding:10px 11px;background:#FFFDF7}
 .shuttle-reqs[hidden]{display:none}
 .sreq-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1089,7 +1089,7 @@ ul{margin:0;padding:0;list-style:none}
 .sreq-done-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:600;color:var(--muted)}
 .sreq-done-row > span:first-child{flex:1;min-width:0}
 
-/* 사범님: 오늘 차량 코스 짜기 */
+/* 관장님: 오늘 차량 코스 짜기 */
 .shuttle-course{margin-bottom:11px;border:1px solid #E6EDF6;border-radius:14px;padding:10px 11px;background:#F5F8FC}
 .shuttle-course[hidden]{display:none}
 .sh-course-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
@@ -1132,7 +1132,7 @@ ul{margin:0;padding:0;list-style:none}
 .sh-course-pushhint.is-off{color:#8A6A1F}
 .sh-course-pushhint.is-none{color:var(--muted)}
 
-/* 사범님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
+/* 관장님 차량 명단: 순번·예정 시각 · 오늘만 표시 */
 .sh-order{font-size:10.5px;font-weight:800;color:#fff;background:var(--navy-700);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .sh-fixed{font-size:10.5px;font-weight:800;color:var(--navy);background:var(--navy-100);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .sh-temp{font-size:10px;font-weight:800;color:#8A5A05;background:#FFF4D8;border-radius:999px;padding:2px 7px;white-space:nowrap}
@@ -1177,7 +1177,7 @@ ul{margin:0;padding:0;list-style:none}
 .dan-modal-rule{font-size:11px;font-weight:600;color:var(--muted);background:#F5F8FC;border:1px solid #E6EDF6;border-radius:11px;padding:9px 11px;line-height:1.55;margin-bottom:12px;word-break:keep-all}
 .dan-modal-rule b{color:var(--navy)}
 
-/* 사범님 명부: 연락처(학부모/보호자 · 아이/관원) 셀 + tel 링크 */
+/* 관장님 명부: 연락처(학부모/보호자 · 아이/관원) 셀 + tel 링크 */
 .roster-contact{margin-top:9px;background:#F5F8FC;border:1px solid #E6EDF6;border-radius:12px;padding:8px 9px}
 .rc-links{display:flex;flex-wrap:wrap;gap:6px}
 .rc-call{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:800;color:var(--navy);background:#fff;border:1px solid #D8E2F0;border-radius:999px;padding:5px 10px;text-decoration:none;white-space:nowrap}
@@ -1190,7 +1190,7 @@ ul{margin:0;padding:0;list-style:none}
 .rc-edit input:focus{border-color:var(--navy-500)}
 .rc-edit .btn{flex:none}
 
-/* 사범님 명부: 성인부 유단자 승단 조건 블록 */
+/* 관장님 명부: 성인부 유단자 승단 조건 블록 */
 .roster-dan{margin-top:8px;background:#F8FAFE;border:1px solid #E6EDF6;border-radius:12px;padding:9px 10px}
 .roster-dan-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .roster-dan-head strong{font-size:12px;font-weight:800;color:var(--navy)}
@@ -1301,7 +1301,7 @@ ul{margin:0;padding:0;list-style:none}
 .combat-card-foot b{color:#F1D58B;font-weight:900}
 
 /* =========================================================
-   사범님 서브 탭 · 휴원/삭제 · 월간 관원 통계 (2026-12-23)
+   관장님 서브 탭 · 휴원/삭제 · 월간 관원 통계 (2026-12-23)
    ========================================================= */
 .admin-subtabs{position:sticky;top:0;z-index:30;display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:9px 2px;margin:-4px -2px 10px;background:linear-gradient(180deg,#F4F7FC 72%,rgba(244,247,252,0));scrollbar-width:none}
 .admin-subtabs::-webkit-scrollbar{display:none}
@@ -1378,7 +1378,7 @@ ul{margin:0;padding:0;list-style:none}
 #joinPin{letter-spacing:.3em;text-align:center;font-weight:800}
 #joinPin::placeholder{letter-spacing:0;font-weight:600;font-size:12px}
 
-/* ---------- 사범님 모드: 신규 관원 가입 신청 카드 ---------- */
+/* ---------- 관장님 모드: 신규 관원 가입 신청 카드 ---------- */
 #adminJoinReqs:empty{display:none}
 .join-admin-card{padding:14px 15px;border:1.5px solid rgba(201,165,92,.65);background:linear-gradient(170deg,#FFFDF8,#FFF7E6)}
 .join-admin-card .seg-head{margin-bottom:10px}
@@ -1405,7 +1405,7 @@ ul{margin:0;padding:0;list-style:none}
 .join-req-recent{margin-top:10px;font-size:10.5px;font-weight:600;color:var(--muted);line-height:1.5;border-top:1px dashed #EAD3A0;padding-top:8px}
 
 /* =========================================================
-   사범님 모드: 📋 오늘 출석 · 👥 관원 명부 탭 분리 + 필터·정렬 + 성별 (2026-12-23)
+   관장님 모드: 📋 오늘 출석 · 👥 관원 명부 탭 분리 + 필터·정렬 + 성별 (2026-12-23)
    ========================================================= */
 .admin-filter-card{padding:11px 12px 10px;border-radius:18px;background:#fff;box-shadow:var(--shadow);border:1px solid rgba(225,231,240,.85);margin-bottom:10px;display:flex;flex-direction:column;gap:7px}
 .attend-filter-card{border-color:rgba(201,165,92,.55)}

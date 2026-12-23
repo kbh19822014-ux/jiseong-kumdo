@@ -2,7 +2,7 @@
 // 진성검도관 학부모 웹앱 · 웹 푸시 발송 Edge Function
 //   - 등·하원 알림(student_id, action) + 성인부 유단자 일괄 공지(mode: "adult_dan", title, body)
 //   - 차량 코스 예정 시각 변동 안내(mode: "shuttle_eta", title?, items:[{student_id, body}] 또는 student_id+body)
-//   - 사범님 PIN(instructor_pin_hash) 자체 검증 → verify_jwt=false 로 배포
+//   - 관장님 PIN(instructor_pin_hash) 자체 검증 → verify_jwt=false 로 배포
 //   - Web Push 암호화: RFC 8291 (aes128gcm) + RFC 8188, VAPID: RFC 8292 ES256
 //   - 404 / 410 응답은 만료 구독으로 보고 push_subscriptions 에서 자동 삭제
 //   - 필요한 프로젝트 시크릿: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
@@ -238,7 +238,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    // 1) 사범님 PIN 검증 (instructor_pin_hash = sha256 hex)
+    // 1) 관장님 PIN 검증 (instructor_pin_hash = sha256 hex)
     const settingRows = await restGet(`app_settings?key=eq.instructor_pin_hash&select=value`);
     const expected = settingRows[0]?.value || '';
     const got = await sha256Hex(pin);
