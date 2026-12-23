@@ -3146,17 +3146,18 @@
     if (ui.attendView === 'name') {
       html = '<div class="roster attend-cards">' + rows.slice().sort(adminNameCmp).map(attendCardHTML).join('') + '</div>';
     } else {
-      var groups = {}, order = [];
+      var groups = {}, order = [], labelOf = {};
       rows.forEach(function (s) {
-        var key = String(s.classTime || '').trim();
-        if (!groups[key]) { groups[key] = []; order.push(key); }
+        var min = adminTimeSort(s.classTime);
+        var key = String(min);
+        if (!groups[key]) { groups[key] = []; order.push(key); labelOf[key] = min === 99999 ? '' : String(s.classTime || '').trim(); }
         groups[key].push(s);
       });
-      order.sort(function (a, b) { return (adminTimeSort(a) - adminTimeSort(b)) || String(a).localeCompare(String(b), 'ko'); });
+      order.sort(function (a, b) { return Number(a) - Number(b); });
       html = order.map(function (k) {
         var arr = groups[k].slice().sort(adminNameCmp);
         return '<section class="attend-group">' +
-          '<div class="attend-group-head"><span class="agh-time">🕐 ' + esc(adminTimeLabel(k)) + '</span><span class="agh-cnt">' + arr.length + '명</span></div>' +
+          '<div class="attend-group-head"><span class="agh-time">🕐 ' + esc(adminTimeLabel(labelOf[k])) + '</span><span class="agh-cnt">' + arr.length + '명</span></div>' +
           '<div class="roster attend-cards">' + arr.map(attendCardHTML).join('') + '</div>' +
         '</section>';
       }).join('');
