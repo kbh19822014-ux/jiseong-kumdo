@@ -45,6 +45,7 @@
     { value: '4', label: '4부 19:30', arrive: '19:20' }
   ];
   var SHUTTLE_ETA_DWELL_MIN = 2;     // 정류장 정차 여유(분)
+  var SHUTTLE_SAME_STOP_M = 50;     // 합승 정류장 판별: 두 관원 좌표 직선 50m 이내(또는 공백 제거한 장소명 동일)
   var SHUTTLE_FALLBACK_KMH = 25;    // OSRM 실패 시 거리 기반 추정 속도
   var SHUTTLE_ETA_TITLE = '진성검도관 차량 안내';
   var SHUTTLE_REQ_STATUS = { pending: '대기 중', approved: '승인됨', rejected: '반려됨' };
@@ -3852,6 +3853,58 @@
   }
 
   /* ----- 관장님 모드: 오늘 차량 코스 짜기 (순번 ▲▼ · 예정 시각 · 최단거리 자동 코스) ----- */
+  /* 합승 정류장(같은 픽업 장소) 묶기 — ① 좌표 직선 50m 이내 ② 공백 제거한 장소명 동일 */
+  function shuttleStopNorm(s) { return String(s == null ? '' : s).replace(/\s+/g, '').trim(); }
+  function sameShuttleStop(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var sa = shuttleStopNorm(a.stop), sb = shuttleStopNorm(b.stop);
+    if (sa && sb && sa === sb) return true;
+    var aOk = a.lat != null && a.lng != null && a.lat !== '' && a.lng !== '' && isFinite(Number(a.lat)) && isFinite(Number(a.lng));
+    var bOk = b.lat != null && b.lng != null && b.lat !== '' && b.lng !== '' && isFinite(Number(b.lat)) && isFinite(Number(b.lng));
+    if (aOk && bOk) return haversineKm(Number(a.lat), Number(a.lng), Number(b.lat), Number(b.lng)) * 1000 <= SHUTTLE_SAME_STOP_M;
+    return false;
+  }
+  // 코스 목록 → 정류장 블록 [{ idx:[목록 인덱스...], label, names, nums, lat, lng, approx, eta }] (목록에 나온 순서)
+  function courseStopBlocks(list) {
+    list = list || [];
+    var n = list.length, parent = [];
+    for (var i = 0; i < n; i++) parent[i] = i;
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    for (var i = 0; i < n; i++) {
+      for (var j = i + 1; j < n; j++) {
+        if (!sameShuttleStop(list[i], list[j])) continue;
+        var ri = find(i), rj = find(j);
+        if (ri !== rj) parent[rj] = ri;
+      }
+    }
+    var blocks = [], byRoot = {};
+    for (var k = 0; k < n; k++) {
+      var r = find(k);
+      if (!byRoot[r]) { byRoot[r] = { root: r, idx: [] }; blocks.push(byRoot[r]); }
+      byRoot[r].idx.push(k);
+    }
+    blocks.forEach(function (b) {
+      var stopTxt = '', eta = '', lat = null, lng = null, approx = false;
+      b.idx.forEach(function (i) {
+        var c = list[i] || {};
+        if (!stopTxt && c.stop) stopTxt = String(c.stop).trim();
+        if (!eta && c.eta_time) eta = String(c.eta_time).trim();
+        var ok = c.lat != null && c.lng != null && c.lat !== '' && c.lng !== '' && isFinite(Number(c.lat)) && isFinite(Number(c.lng));
+        if (ok && (lat == null || (c.exact && approx))) { lat = Number(c.lat); lng = Number(c.lng); approx = !c.exact; }
+      });
+      if (lat == null) {
+        var rc = routeCoord((list[b.idx[0]] || {}).route) || [DOJO_LAT, DOJO_LNG];
+        lat = rc[0]; lng = rc[1]; approx = true;
+      }
+      b.label = stopTxt;
+      b.eta = eta;
+      b.lat = lat; b.lng = lng; b.approx = approx;
+      b.names = b.idx.map(function (i) { return list[i].name; });
+      b.nums = b.idx.map(function (i) { return i + 1; });
+    });
+    return blocks;
+  }
   function buildCourseFromRows() {
     var rows = ADMIN_SHUTTLE.rows || [];
     var ride = rows.filter(rowRidesToday);
@@ -3939,7 +3992,11 @@
     if (!meta) return '';
     var list = ADMIN_SHUTTLE.course || [];
     var parts = ['🏫 도장 출발 ' + meta.depart];
-    list.forEach(function (c, i) { if (c.eta_time) parts.push((i + 1) + '번 ' + c.eta_time); });
+    courseStopBlocks(list).forEach(function (b) {
+      if (!b.eta) return;
+      if (b.idx.length > 1) parts.push(b.nums.join('·') + '번(' + b.names.join('·') + ') ' + b.eta);
+      else parts.push(b.nums[0] + '번 ' + b.eta);
+    });
     parts.push('🏁 도장 도착 ' + meta.arrive + ' (수업 10분 전)');
     return parts.join(' → ');
   }
@@ -3950,7 +4007,8 @@
       if (meta) {
         sumEl.hidden = false;
         sumEl.innerHTML = '<span class="sh-course-sum-line">' + esc(courseSummaryText(meta)) + '</span>' +
-          '<span class="sh-course-sum-meta">🛣️ 왕복 약 ' + meta.totalKm.toFixed(1) + 'km · 약 ' + meta.totalMin + '분 (이동 ' + meta.driveMin + '분 + 정차 ' + meta.dwellMin + '분) · ' +
+          '<span class="sh-course-sum-meta">🛣️ 왕복 약 ' + meta.totalKm.toFixed(1) + 'km · 약 ' + meta.totalMin + '분 (이동 ' + meta.driveMin + '분 + 정차 ' + meta.dwellMin + '분)' +
+          (meta.stops != null ? ' · 정류장 ' + meta.stops + '곳' : '') + ' · ' +
           (meta.source === 'osrm' ? 'OSRM 실제 도로' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + '</span>';
       } else {
         sumEl.hidden = true; sumEl.innerHTML = '';
@@ -4047,15 +4105,21 @@
       interactive: false, keyboard: false
     }).addTo(map).bindTooltip('출발·도착 · 진성검도관', { permanent: true, direction: 'top', offset: [0, -16], className: 'sh-pickup-tip' });
     var latlngs = [[DOJO_LAT, DOJO_LNG]];
-    list.forEach(function (c, i) {
-      var lat = c.lat, lng = c.lng, approx = false;
-      if (lat == null || lng == null) {
-        var rc = routeCoord(c.route) || [DOJO_LAT, DOJO_LNG];
-        lat = rc[0]; lng = rc[1]; approx = true;
-      }
+    // 같은 정류장(합승) 끼리는 마커·경로점을 하나로 묶는다 (배지: 1·2, 툴팁: 이름·장소·예정)
+    courseStopBlocks(list).forEach(function (b) {
+      var lat = b.lat, lng = b.lng, approx = !!b.approx;
       latlngs.push([lat, lng]);
-      var icon = window.L.divIcon({ className: 'sh-marker', html: '<div class="sh-pin sh-pin--stop' + (approx ? ' is-approx' : '') + '">' + (i + 1) + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
-      var tip = '<b>' + (i + 1) + '. ' + esc(c.name) + (approx ? ' (권역 위치)' : '') + '</b>' + (c.stop ? '<br>' + esc(c.stop) : '') + (c.eta_time ? '<br>예정 ' + esc(c.eta_time) : '');
+      var grouped = b.idx.length > 1;
+      var badge = b.nums.join('·');
+      var size = grouped ? [Math.max(30, 18 + String(badge).length * 8), 30] : [30, 30];
+      var icon = window.L.divIcon({
+        className: 'sh-marker',
+        html: '<div class="sh-pin sh-pin--stop' + (approx ? ' is-approx' : '') + (grouped ? ' is-group' : '') + '">' + esc(badge) + '</div>',
+        iconSize: size, iconAnchor: [Math.round(size[0] / 2), 15]
+      });
+      var tip = '<b>' + esc(badge) + '번 · ' + esc(b.names.join(' · ')) + (approx ? ' (권역 위치)' : '') + '</b>' +
+        (b.label ? '<br>📍 ' + esc(b.label) : '') +
+        (b.eta ? '<br>예정 ' + esc(b.eta) : '');
       window.L.marker([lat, lng], { icon: icon, keyboard: false }).addTo(map)
         .bindTooltip(tip, { direction: 'top', offset: [0, -14], className: 'sh-pickup-tip', html: true });
     });
@@ -4101,6 +4165,10 @@
       box.innerHTML = '<div class="sh-course-head"><strong>🗺️ 오늘 차량 코스</strong><span class="sh-course-n">탑승 예정 관원이 없어요</span></div>';
       return;
     }
+    // 같은 정류장(합승) 블록 — 코스 목록에서 묶음 표시·칩·ETA 동기화·▲▼ 그룹 이동에 사용
+    var blocks = courseStopBlocks(list);
+    var blockNo = {}, blockOf = {};
+    blocks.forEach(function (b, k) { b.idx.forEach(function (i) { blockNo[i] = k; blockOf[i] = b; }); });
     var arriveVal = ADMIN_SHUTTLE.arriveTime || '15:50';
     var classVal = ADMIN_SHUTTLE.arriveClass || 'custom';
     var classOpts = SHUTTLE_ARRIVE_SLOTS.map(function (s) {
@@ -4122,13 +4190,18 @@
       '<div class="sh-course-summary" id="shCourseSummary" hidden></div>' +
       '<div class="sh-course-list" id="shCourseList">' +
         list.map(function (c, i) {
+          var blk = blockOf[i];
+          var shareChip = (blk && blk.idx.length > 1)
+            ? '<span class="sh-share-chip">🤝 합승 정류장 (' + esc(blk.names.join(' · ')) + ')</span>'
+            : '';
           return '<div class="sh-course-row" data-course-id="' + esc(c.student_id) + '">' +
             '<span class="sh-course-no">' + (i + 1) + '</span>' +
             '<div class="sh-course-who"><strong>' + esc(c.name) + '</strong><small>' + esc([c.route, c.stop, c.shuttle_time ? ('고정 ' + c.shuttle_time) : '', '📅 ' + shuttleDaysText(c.shuttle_days)].filter(Boolean).join(' · ') || '권역 미지정') + '</small></div>' +
             (c.exact ? '<span class="sh-geo-chip">📍 픽업 핀</span>' : '') +
+            shareChip +
             '<div class="sh-course-move">' +
-              '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
-              '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (i === list.length - 1 ? ' disabled' : '') + '>▼</button>' +
+              '<button type="button" data-course-up="' + i + '" aria-label="' + esc(c.name) + ' 위로"' + (blockNo[i] === 0 ? ' disabled' : '') + '>▲</button>' +
+              '<button type="button" data-course-down="' + i + '" aria-label="' + esc(c.name) + ' 아래로"' + (blockNo[i] === blocks.length - 1 ? ' disabled' : '') + '>▼</button>' +
             '</div>' +
             '<label class="sh-course-eta"><span>예정</span>' +
               '<input type="time" data-course-eta="' + i + '" value="' + esc(c.eta_time || '') + '" aria-label="' + esc(c.name) + ' 예정 시각">' +
@@ -4193,6 +4266,16 @@
       inp.addEventListener('input', function () {
         var i = parseInt(inp.getAttribute('data-course-eta'), 10);
         if (ADMIN_SHUTTLE.course[i]) ADMIN_SHUTTLE.course[i].eta_time = inp.value || '';
+        // 같은 정류장(합승) 관원은 예정 시각을 모두 똑같이 맞춘다
+        var blk = blockOf[i];
+        if (blk && blk.idx.length > 1) {
+          blk.idx.forEach(function (j) {
+            if (j === i) return;
+            if (ADMIN_SHUTTLE.course[j]) ADMIN_SHUTTLE.course[j].eta_time = inp.value || '';
+            var other = box.querySelector('[data-course-eta="' + j + '"]');
+            if (other) other.value = inp.value || '';
+          });
+        }
         ADMIN_SHUTTLE.courseDirty = true;
         ADMIN_SHUTTLE.courseMeta = null;
         box.setAttribute('data-sig', courseSig());
@@ -4217,9 +4300,19 @@
   }
   function moveCourse(i, dir) {
     var list = ADMIN_SHUTTLE.course || [];
-    var j = i + dir;
-    if (i < 0 || j < 0 || i >= list.length || j >= list.length) return;
-    var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    if (i < 0 || i >= list.length) return;
+    var blocks = courseStopBlocks(list);
+    var bi = -1;
+    for (var k = 0; k < blocks.length; k++) if (blocks[k].idx.indexOf(i) >= 0) { bi = k; break; }
+    if (bi < 0) return;
+    var bj = bi + dir;
+    if (bj < 0 || bj >= blocks.length) return;
+    // 합승 정류장 블록을 통째로 맞바꿔 순서를 바꾼다 (같은 정류장은 떨어지지 않는다)
+    var order = [];
+    blocks.forEach(function (b, k) { order[(k === bi) ? bj : (k === bj ? bi : k)] = b.idx; });
+    var next = [];
+    order.forEach(function (idxs) { idxs.forEach(function (x) { if (list[x]) next.push(list[x]); }); });
+    ADMIN_SHUTTLE.course = next;
     ADMIN_SHUTTLE.courseDirty = true;
     renderAdminCourse(true);
   }
@@ -4260,48 +4353,73 @@
 
     stepCoords(0, []).then(function (coords) {
       var n = items.length;
+      // 2) 같은 정류장(합승) 끼리 먼저 묶는다 — 좌표 직선 50m 이내 또는 공백 제거한 장소명 동일
+      var stopParent = [];
+      for (var i = 0; i < n; i++) stopParent[i] = i;
+      function sfind(x) { while (stopParent[x] !== x) { stopParent[x] = stopParent[stopParent[x]]; x = stopParent[x]; } return x; }
+      for (var i = 0; i < n; i++) {
+        for (var j = i + 1; j < n; j++) {
+          var ai = { stop: items[i].stop, lat: coords[i].lat, lng: coords[i].lng };
+          var aj = { stop: items[j].stop, lat: coords[j].lat, lng: coords[j].lng };
+          if (!sameShuttleStop(ai, aj)) continue;
+          var ri = sfind(i), rj = sfind(j);
+          if (ri !== rj) stopParent[rj] = ri;
+        }
+      }
+      var stops = [], stopByRoot = {};
+      for (var i = 0; i < n; i++) {
+        var r = sfind(i);
+        if (!stopByRoot[r]) {
+          stopByRoot[r] = { members: [], lat: coords[i].lat, lng: coords[i].lng, exact: !!coords[i].exact };
+          stops.push(stopByRoot[r]);
+        }
+        var st = stopByRoot[r];
+        st.members.push(i);
+        if (coords[i].exact && !st.exact) { st.lat = coords[i].lat; st.lng = coords[i].lng; st.exact = true; }
+      }
+      var m = stops.length; // 정류장(합승 그룹) 수
       var start = { lat: DOJO_LAT, lng: DOJO_LNG };
       var dist = function (a, b) { return haversineKm(a.lat, a.lng, b.lat, b.lng); };
-      // 2) Nearest-Neighbor 초기 경로 → 2-opt 개선 (도장 출발 · 열린 경로)
+      // 3) 정류장 단위 Nearest-Neighbor 초기 경로 → 2-opt 개선 (도장 출발 · 열린 경로)
       var remaining = [];
-      for (var i = 0; i < n; i++) remaining.push(i);
+      for (var i = 0; i < m; i++) remaining.push(i);
       var order = []; var cur = start;
       while (remaining.length) {
         var bi = 0, bd = Infinity;
         for (var k = 0; k < remaining.length; k++) {
-          var dd = dist(cur, coords[remaining[k]]);
+          var dd = dist(cur, stops[remaining[k]]);
           if (dd < bd) { bd = dd; bi = k; }
         }
         var pick = remaining.splice(bi, 1)[0];
-        order.push(pick); cur = coords[pick];
+        order.push(pick); cur = stops[pick];
       }
       function totalLen(ord) {
         var t = 0, prev = start;
-        for (var x = 0; x < ord.length; x++) { t += dist(prev, coords[ord[x]]); prev = coords[ord[x]]; }
+        for (var x = 0; x < ord.length; x++) { t += dist(prev, stops[ord[x]]); prev = stops[ord[x]]; }
         return t;
       }
       var best = totalLen(order);
       var improved = true, guard = 0;
       while (improved && guard < 50) {
         improved = false; guard++;
-        for (var a = 0; a < n - 1; a++) {
-          for (var b = a + 1; b < n; b++) {
+        for (var a = 0; a < m - 1; a++) {
+          for (var b = a + 1; b < m; b++) {
             var cand = order.slice(0, a).concat(order.slice(a, b + 1).reverse(), order.slice(b + 1));
             var len = totalLen(cand);
             if (len + 1e-9 < best) { order = cand; best = len; improved = true; }
           }
         }
       }
-      // 3) 왕복 경로(도장 → 1번 → … → 마지막 → 도장): OSRM 구간 duration 우선 · 실패 시 Haversine 시속 25km fallback
+      // 4) 왕복 경로(도장 → 1번 정류장 → … → 마지막 정류장 → 도장): OSRM 구간 duration 우선 · 실패 시 Haversine 시속 25km fallback
       var routePts = [[DOJO_LAT, DOJO_LNG]];
-      order.forEach(function (idx) { routePts.push([coords[idx].lat, coords[idx].lng]); });
+      order.forEach(function (idx) { routePts.push([stops[idx].lat, stops[idx].lng]); });
       routePts.push([DOJO_LAT, DOJO_LNG]);
       var coordsKey = routePts.map(function (ll) { return ll[0].toFixed(5) + ',' + ll[1].toFixed(5); }).join(';');
       var cached = ADMIN_SHUTTLE.courseRouteCache[coordsKey];
-      var routePromise = (cached && cached.legs && cached.legs.length === n + 1 && cached.coords)
+      var routePromise = (cached && cached.legs && cached.legs.length === m + 1 && cached.coords)
         ? Promise.resolve(cached)
         : fetchOsrmRoute(routePts, true).then(function (rt) {
-          if (!rt.legs || rt.legs.length !== n + 1) throw new Error('legs mismatch');
+          if (!rt.legs || rt.legs.length !== m + 1) throw new Error('legs mismatch');
           ADMIN_SHUTTLE.courseRouteCache[coordsKey] = rt;
           return rt;
         });
@@ -4316,36 +4434,43 @@
         }
         return { source: 'fallback', legs: legs, distance: totalM };
       }).then(function (rt) {
-        // 4) 도착 목표 시각에서 거꾸로 역산: 마지막 정류장 픽업 → … → 1번 정류장 픽업 → 도장 출발
+        // 5) 도착 목표 시각에서 거꾸로 역산 — 정류장 단위로만 이동 시간 + 정차 여유(2분)를 1회 계산
         var legMin = rt.legs.map(function (l) { return Math.max(1, Math.round((Number(l.duration) || 0) / 60)); });
-        var etaMin = new Array(n);
+        var etaMin = new Array(m);
         var t = arriveMin;
-        for (var q = n - 1; q >= 0; q--) {
+        for (var q = m - 1; q >= 0; q--) {
           t -= legMin[q + 1];          // 정류장 q → 다음 정류장(또는 도장) 이동
           etaMin[q] = t;
           t -= SHUTTLE_ETA_DWELL_MIN;  // 정류장 정차 여유
         }
         var departMin = t - legMin[0]; // 도장 → 1번 정류장 이동
-        var sorted = order.map(function (idx, pos) {
-          var it = items[idx];
-          it.lat = coords[idx].lat; it.lng = coords[idx].lng; it.exact = coords[idx].exact;
-          it.eta_time = minToHHMM(etaMin[pos]);
-          return it;
+        var sorted = [];
+        order.forEach(function (stopIdx, pos) {
+          var st = stops[stopIdx];
+          var eta = minToHHMM(etaMin[pos]);
+          st.members.forEach(function (idx) {
+            var it = items[idx];
+            it.lat = st.lat; it.lng = st.lng; it.exact = st.exact;
+            it.eta_time = eta; // 같은 정류장(합승) 관원은 모두 완전히 같은 예정 시각
+            sorted.push(it);
+          });
         });
         var driveMin = legMin.reduce(function (a, b) { return a + b; }, 0);
-        var dwellMin = n * SHUTTLE_ETA_DWELL_MIN;
+        var dwellMin = m * SHUTTLE_ETA_DWELL_MIN;
         var totalMin = driveMin + dwellMin;
         ADMIN_SHUTTLE.startTime = minToHHMM(departMin);
         ADMIN_SHUTTLE.courseMeta = {
           arrive: minToHHMM(arriveMin), depart: minToHHMM(departMin),
-          source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, driveMin: driveMin, dwellMin: dwellMin, dwell: SHUTTLE_ETA_DWELL_MIN
+          source: rt.source, totalKm: rt.distance / 1000, totalMin: totalMin, driveMin: driveMin, dwellMin: dwellMin, dwell: SHUTTLE_ETA_DWELL_MIN,
+          stops: m, people: sorted.length
         };
         ADMIN_SHUTTLE.course = sorted;
         ADMIN_SHUTTLE.courseDirty = true;
         ADMIN_SHUTTLE.geocoding = false;
         renderAdminCourse(true);
         var lastEta = sorted.length ? sorted[sorted.length - 1].eta_time : '';
-        showToast('🪄 최단거리 코스 완성 · ' + sorted.length + '명 · ' + minToHHMM(departMin) + ' 출발 → ' + lastEta + ' 마지막 픽업 → ' + minToHHMM(arriveMin) + ' 도착 (' + (rt.source === 'osrm' ? 'OSRM' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + ') · 확인 후 오늘 코스 저장');
+        var sharedN = sorted.length - m;
+        showToast('🪄 최단거리 코스 완성 · ' + sorted.length + '명 · 정류장 ' + m + '곳' + (sharedN > 0 ? ' (합승 ' + sharedN + '명)' : '') + ' · ' + minToHHMM(departMin) + ' 출발 → ' + lastEta + ' 마지막 픽업 → ' + minToHHMM(arriveMin) + ' 도착 (' + (rt.source === 'osrm' ? 'OSRM' : '거리 추정 ' + SHUTTLE_FALLBACK_KMH + 'km/h') + ') · 확인 후 오늘 코스 저장');
       });
     }).catch(function (e) {
       ADMIN_SHUTTLE.geocoding = false;
