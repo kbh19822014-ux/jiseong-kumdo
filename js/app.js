@@ -735,7 +735,9 @@
     var badgeOff = isLoggedIn() || isDirectorGuest();
     return '<div class="guest-top"><span class="guest-eyebrow">JINSEONG KENDO · MEMBER</span>' +
         '<span class="guest-badge' + (badgeOff ? ' is-off' : '') + '">' + badgeTxt + '</span></div>' +
-      '<span class="guest-ic" aria-hidden="true">' + (kind === 'mission' ? '🎒' : '🥋') + '</span>' +
+      (kind === 'mission'
+        ? '<span class="guest-ic" aria-hidden="true">🎒</span>'
+        : '<span class="guest-ic is-kendo-men"><img src="assets/gear-9-men.png" alt="검도 호면" class="guest-ic-img"></span>') +
       '<h2 class="guest-title">' + g.title + '</h2>' +
       '<p class="guest-desc">' + g.desc + '</p>' +
       (g.login ? '<button type="button" class="btn btn-navy btn-block js-guest-login">로그인하기</button>' : '');
