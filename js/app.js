@@ -17,7 +17,9 @@
   var dbAttendance = {};     // kidId → { 'YYYY-MM-DD': { status, inTime, outTime } }
   var myApplications = {};   // 'scheduleId:studentId' → 일정 참가 신청 행
   var realtimeChannel = null;
-  var ADMIN = { unlocked: false, pin: '', role: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] }, joinSig: '' };
+  var ADMIN = { unlocked: false, pin: '', role: '', sessionBound: false, directorBound: null, name: '', roster: [], inquiries: [], schedApps: [], statsMonth: '', stats: null, joinReqs: { pending: [], recent: [] }, joinSig: '' };
+  var DIRECTOR_NAME = '이진성';
+  var DIRECTOR_SESSION_PIN = '__kakao_director__'; // 이진성 관장님 카카오 세션 모드 — 서버 _pin_ok 이 auth.uid() 로 판정
 
   /* =============== 신규 관원 등록 신청 (join_requests) =============== */
   var JOIN = { loaded: false, items: [], open: false };
@@ -251,7 +253,7 @@
     logExpanded: false,
     reason: { dokyung: PRAISE_REASONS[0], doeun: PRAISE_REASONS[0] },
     levelUpFx: null,
-    adminSec: 'attend',
+    adminSec: 'dash',
     showInactive: false,
     attendQuery: '', attendClass: '전체', attendStatus: '전체', attendView: 'time',
     rosterQuery: '', rosterClass: '전체', rosterGender: '전체', rosterSort: 'name-asc'
@@ -721,6 +723,7 @@
       renderNotices(opts.openId);
     }
     if (name === 'home') renderHome();
+    updateDirectorSwitchUI();
     if (!opts.keepScroll) window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
   }
 
@@ -2838,6 +2841,7 @@
     });
     var lockBtn = $('#adminLockBtn');
     if (lockBtn) lockBtn.textContent = isShuttle ? '차량실장님 모드 로그아웃' : '관장님 모드 잠그기';
+    updateDirectorSwitchUI();
   }
 
   function renderAdmin() {
@@ -2852,7 +2856,7 @@
         loadInstructorShuttle();
         return;
       }
-      renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'attend'); return;
+      renderAdminReal(); renderScheduleApps(); renderInquiries(); loadInquiries(); loadScheduleApplications(); loadJoinRequests(); showAdminSec(ui.adminSec || 'dash'); return;
     }
     renderAdminDemo();
   }
@@ -2870,6 +2874,7 @@
       if (sig === ADMIN.joinSig) return;
       ADMIN.joinSig = sig;
       renderAdminJoinReqs();
+      if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
     }).catch(function () { /* 목록은 다음 기회에 다시 */ });
   }
   function renderAdminJoinReqs() {
@@ -3041,6 +3046,9 @@
       }, 80);
     } else if (ui.adminSec === 'stats') {
       loadMonthlyStats(ADMIN.statsMonth || kstTodayIso().slice(0, 7));
+    } else if (ui.adminSec === 'dash') {
+      renderDirectorDashboard();
+      if (ADMIN.unlocked && ADMIN.pin && sb) loadJoinRequests();
     } else if ((ui.adminSec === 'attend' || ui.adminSec === 'roster') && ADMIN.unlocked && ADMIN.pin && sb) {
       loadJoinRequests();
     }
@@ -3292,6 +3300,306 @@
     var rs = $('#rosterSort');
     if (rs) rs.addEventListener('change', function () { ui.rosterSort = rs.value; renderRosterSection(); });
   }
+  /* =============== 관장님(이진성) 로그인 직행 · 대시보드 (2026-12-29) =============== */
+  function directorName() { return ADMIN.name || DIRECTOR_NAME; }
+  function isDirectorMode() { return ADMIN.unlocked && ADMIN.role === 'director'; }
+  function updateDirectorSwitchUI() {
+    var ret = $('#directorReturnBtn');
+    if (ret) ret.hidden = !(isDirectorMode() && ui.tab !== 'admin');
+  }
+  // 카카오 세션이 바인딩된 관장님 계정(auth.uid = app_settings.director_user_id)인지 확인 → 바로 대시보드
+  function checkDirectorSession() {
+    if (!sb || !authSession) return Promise.resolve();
+    return rpcCall('director_session_login', {}).then(function (data) {
+      ADMIN.directorBound = !!(data && data.bound);
+      if (data && data.ok) {
+        var wasBound = ADMIN.sessionBound;
+        ADMIN.sessionBound = true;
+        ADMIN.name = data.name || DIRECTOR_NAME;
+        if (!wasBound) {
+          if (!(ADMIN.unlocked && ADMIN.role === 'shuttle')) enterDirectorMode({ session: true, name: ADMIN.name });
+        } else if (ADMIN.unlocked && ADMIN.pin === DIRECTOR_SESSION_PIN && ui.tab === 'admin' && ui.adminSec === 'dash') {
+          renderDirectorDashboard();
+        }
+      } else {
+        ADMIN.sessionBound = false;
+      }
+      setAuthUI();
+      updateDirectorSwitchUI();
+    }).catch(function () { /* 다음 기회에 다시 */ });
+  }
+  function enterDirectorMode(opts) {
+    opts = opts || {};
+    ADMIN.unlocked = true;
+    ADMIN.role = 'director';
+    if (opts.session) { ADMIN.pin = DIRECTOR_SESSION_PIN; ADMIN.sessionBound = true; }
+    else if (opts.pin) { ADMIN.pin = opts.pin; }
+    if (opts.name) ADMIN.name = opts.name;
+    ui.adminSec = 'dash';
+    if (opts.goTab !== false) switchTab('admin'); else renderAdmin();
+    updateDirectorSwitchUI();
+    if (sb && ADMIN.pin) {
+      Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () {
+        renderUploadKidOptions();
+        if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
+      });
+    }
+    setAuthUI();
+  }
+  function applyDirectorPinSession() {
+    stopPinPolling();
+    ADMIN.sessionBound = false;
+    enterDirectorMode({ pin: (PIN_SESSION && PIN_SESSION.pin) || '', name: DIRECTOR_NAME });
+    startPinPolling();
+  }
+  function restoreDirectorPinMode() {
+    if (!PIN_SESSION || !PIN_SESSION.director) return;
+    applyDirectorPinSession();
+  }
+  // (아직 관장님 계정이 바인딩되지 않았을 때만) 관장님 PIN을 통과한 카카오 계정을 관장님 계정으로 연결
+  function maybeBindDirectorAccount(pin) {
+    if (!authSession || ADMIN.sessionBound) return;
+    if (ADMIN.directorBound === true) return;
+    var msg = '이 카카오 계정을 이진성 관장님 계정으로 연결할까요?\n연결하면 다음부터 카카오 로그인만으로 관장님 대시보드가 바로 열립니다.';
+    if (typeof window.confirm !== 'function' || !window.confirm(msg)) return;
+    rpcCall('director_bind_account', { p_pin: pin }).then(function (res) {
+      if (res && res.ok) {
+        ADMIN.directorBound = true; ADMIN.sessionBound = true; ADMIN.name = DIRECTOR_NAME;
+        showToast('✅ 이 카카오 계정을 이진성 관장님 계정으로 연결했습니다 · 다음부터 바로 대시보드');
+        checkDirectorSession();
+      } else if (res && res.reason === 'already_bound') {
+        ADMIN.directorBound = true;
+        showToast('이미 다른 카카오 계정에 관장님 계정이 연결되어 있어요');
+      } else {
+        showToast('카카오 계정을 연결하지 못했습니다');
+      }
+    }).catch(function (e) { showToast('연결하지 못했습니다: ' + ((e && e.message) || e)); });
+  }
+  // 수업 시간 문자열 → 부(1~4부) 판별 (차량 코스의 rowClassSlot 과 같은 규칙)
+  function dashSlotOfClassTime(ct) {
+    var t = hhmmFromText(ct);
+    if (!t) return null;
+    var tm = hhmmToMin(t);
+    for (var i = 0; i < SHUTTLE_ARRIVE_SLOTS.length; i++) if (SHUTTLE_ARRIVE_SLOTS[i].start === t) return SHUTTLE_ARRIVE_SLOTS[i].value;
+    for (var j = 0; j < SHUTTLE_ARRIVE_SLOTS.length; j++) {
+      var s = SHUTTLE_ARRIVE_SLOTS[j];
+      if (tm >= hhmmToMin(s.start) && tm < hhmmToMin(s.end)) return s.value;
+    }
+    var best = null, bd = Infinity;
+    SHUTTLE_ARRIVE_SLOTS.forEach(function (s) { var d = Math.abs(hhmmToMin(s.start) - tm); if (d < bd) { bd = d; best = s; } });
+    return (best && bd <= 90) ? best.value : null;
+  }
+  function renderDirectorDashboard() {
+    var root = $('#dashRoot');
+    if (!root) return;
+    var roster = adminActiveRoster();
+    var total = roster.length, childN = 0, adultN = 0, inN = 0, outN = 0, noneN = 0;
+    roster.forEach(function (s) {
+      if (isAdultFields(s.clsName, s.grade)) adultN++; else childN++;
+      var st = (s.today && s.today.status) || 'none';
+      if (st === 'in') inN++; else if (st === 'out') outN++; else noneN++;
+    });
+    var attN = inN + outN;
+    var attPct = total ? Math.round(attN / total * 100) : 0;
+
+    var joinPend = (ADMIN.joinReqs && ADMIN.joinReqs.pending) ? ADMIN.joinReqs.pending : [];
+    var sreqs = (ADMIN_SHUTTLE.reqs || []).filter(function (r) { return r.status === 'pending'; });
+    var inqNew = (ADMIN.inquiries || []).filter(function (q) { return q.status === 'new'; });
+    var todoN = joinPend.length + sreqs.length + inqNew.length;
+
+    var rows = ADMIN_SHUTTLE.rows || [];
+    var rides = rows.filter(rowRidesToday).length;
+    var inCourse = rows.filter(function (r) { return r.stop_order != null; }).length;
+    var outCourse = rows.filter(function (r) { return r.out_stop_order != null; }).length;
+    var live = ADMIN_SHUTTLE.live;
+    var running = !!(live && live.is_running) || !!ADMIN_SHUTTLE.tracking;
+
+    var now = todayDate();
+    var dateLabel = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + WEEK[now.getDay()] + '요일 · 오늘';
+
+    var kpi =
+      '<button type="button" class="dash-kpi kpi-attend" data-dash-go="attend">' +
+        '<span class="dk-top"><i>📋</i>오늘 출석<em>›</em></span>' +
+        '<strong>' + attN + '<small> / ' + total + '명</small></strong>' +
+        '<div class="dk-bar"><i style="width:' + attPct + '%"></i></div>' +
+        '<p>수련 중 ' + inN + ' · 하원 완료 ' + outN + ' · 등원 전 ' + noneN + '</p>' +
+      '</button>' +
+      '<button type="button" class="dash-kpi kpi-todo' + (todoN ? ' is-alert' : '') + '" data-dash-go="todo">' +
+        '<span class="dk-top"><i>🔔</i>처리 대기<em>›</em></span>' +
+        '<strong>' + todoN + '<small>건</small></strong>' +
+        '<p>' + (todoN ? ('가입 ' + joinPend.length + ' · 차량 ' + sreqs.length + ' · 문의 ' + inqNew.length) : '대기 중인 요청 없음') + '</p>' +
+      '</button>' +
+      '<button type="button" class="dash-kpi kpi-shuttle" data-dash-go="shuttle">' +
+        '<span class="dk-top"><i>🚌</i>오늘 차량<em>›</em></span>' +
+        '<strong>' + rides + '<small>명 탑승 예정</small></strong>' +
+        '<p' + (running ? ' class="is-run"' : '') + '>' + (running ? '🟢 운행 중' : '운행 대기') + (rows.length ? ' · 등원 ' + inCourse + ' · 하원 ' + outCourse : ' · 차량 이용 관원 없음') + '</p>' +
+      '</button>' +
+      '<button type="button" class="dash-kpi kpi-roster" data-dash-go="roster">' +
+        '<span class="dk-top"><i>👥</i>전체 관원<em>›</em></span>' +
+        '<strong>' + total + '<small>명</small></strong>' +
+        '<p>🧒 유초등부 ' + childN + ' · 🥋 성인부 ' + adultN + '</p>' +
+      '</button>';
+
+    var todoHtml;
+    if (!todoN) {
+      todoHtml = '<div class="dash-empty">지금 대기 중인 요청이 없어요</div>';
+    } else {
+      var items = [];
+      joinPend.forEach(function (r) {
+        items.push('<div class="dash-todo-item">' +
+          '<span class="dti-ic">🆕</span>' +
+          '<div class="dti-body"><strong>' + esc(r.name) + ' <em>' + (r.class_name === '성인부' ? '🥋 성인부' : '🧒 유초등부') + '</em></strong>' +
+            '<small>신규 관원 가입 승인 대기' + (r.belt ? ' · ' + esc(r.belt) : '') + (r.phone ? ' · ' + esc(phoneFmt(r.phone)) : '') + '</small></div>' +
+          '<button type="button" class="btn btn-navy btn-sm" data-dash-join-go="' + esc(r.id) + '">승인 화면으로 →</button>' +
+        '</div>');
+      });
+      sreqs.forEach(function (r) {
+        items.push('<div class="dash-todo-item">' +
+          '<span class="dti-ic">🚌</span>' +
+          '<div class="dti-body"><strong>' + esc(r.student_name) + ' <em>차량 변경</em></strong>' +
+            '<small>' + esc(shuttleReqSummary(r)) + (r.is_permanent ? ' · 고정' : ' · 오늘만') + '</small></div>' +
+          '<div class="dti-acts"><button type="button" class="btn btn-green btn-sm" data-dash-req-approve="' + esc(r.id) + '">승인</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-dash-req-reject="' + esc(r.id) + '">반려</button></div>' +
+        '</div>');
+      });
+      inqNew.forEach(function (q) {
+        items.push('<div class="dash-todo-item">' +
+          '<span class="dti-ic">💬</span>' +
+          '<div class="dti-body"><strong>' + esc(q.name) + ' <em>학부모 문의</em></strong>' +
+            '<small>' + esc(q.createdAt || '') + (q.phone ? ' · ' + esc(q.phone) : '') + (q.message ? ' · ' + esc(String(q.message).slice(0, 50)) : '') + '</small></div>' +
+          '<div class="dti-acts"><button type="button" class="btn btn-ghost btn-sm" data-dash-inq="' + esc(q.id) + '">연락 완료</button></div>' +
+        '</div>');
+      });
+      todoHtml = '<div class="dash-todo-list">' + items.join('') + '</div>';
+    }
+
+    var slotsHtml = SHUTTLE_ARRIVE_SLOTS.map(function (sl) {
+      var tot = 0, inn = 0, outt = 0, ride = 0;
+      roster.forEach(function (s) {
+        if (dashSlotOfClassTime(s.classTime) !== sl.value) return;
+        tot++;
+        var st = (s.today && s.today.status) || 'none';
+        if (st === 'in') inn++; else if (st === 'out') outt++;
+      });
+      rows.forEach(function (r) { if (rowClassSlot(r) === sl.value && rowRidesToday(r)) ride++; });
+      var att = inn + outt;
+      return '<div class="dash-part' + (tot ? '' : ' is-empty') + '">' +
+        '<div class="dash-part-head"><strong>' + esc(sl.label) + '</strong><span class="dash-part-cnt">관원 ' + tot + '명</span></div>' +
+        '<div class="dash-part-nums">' +
+          '<span class="dp-att">출석 <b>' + att + '</b><small>/' + tot + '</small></span>' +
+          '<span class="dp-in">수련 중 <b>' + inn + '</b></span>' +
+          '<span class="dp-out">하원 <b>' + outt + '</b></span>' +
+          '<span class="dp-ride">🚌 <b>' + ride + '</b></span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    var todayIso = kstTodayIso();
+    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.date >= todayIso; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 2);
+    var nts = (NOTICES || []).slice(0, 2);
+    var sn = [];
+    evs.forEach(function (ev) {
+      sn.push('<div class="dash-sn-item"><span class="dsn-date">' + esc(dateDot(ev.date)) + '</span>' +
+        '<span class="dsn-chip">' + esc(EV_TYPE_LABEL[ev.type] || '일정') + '</span>' +
+        '<strong>' + esc(ev.title) + '</strong><em class="dsn-dday">' + esc(dday(ev.date)) + '</em></div>');
+    });
+    nts.forEach(function (n) {
+      sn.push('<div class="dash-sn-item"><span class="dsn-date">' + esc(n.date || '공지') + '</span>' +
+        '<span class="dsn-chip is-notice">' + esc(n.tag || '공지') + '</span>' +
+        '<strong>' + esc(n.title) + '</strong></div>');
+    });
+    if (!sn.length) sn.push('<div class="dash-empty">등록된 일정·공지가 없어요</div>');
+
+    root.innerHTML =
+      '<div class="dash">' +
+        '<section class="dash-hero">' +
+          '<div class="dash-hero-top">' +
+            '<div class="dash-hero-id">' +
+              '<span class="dash-seal" aria-hidden="true">珍</span>' +
+              '<div><p class="dash-eyebrow">DIRECTOR DASHBOARD</p>' +
+                '<h2><b>' + esc(directorName()) + '</b> 관장님</h2>' +
+                '<small>' + esc(dateLabel) + '</small></div>' +
+            '</div>' +
+            '<button type="button" class="dash-switch-btn" id="dashParentBtn">학부모·관원 화면 보기</button>' +
+          '</div>' +
+          '<div class="dash-quick">' +
+            '<button type="button" class="dash-quick-btn" data-dash-focus="uploadForm"><span>📸</span><b>수련앨범 올리기</b></button>' +
+            '<button type="button" class="dash-quick-btn" data-dash-focus="addSchedForm"><span>📢</span><b>공지·일정 등록</b></button>' +
+            '<button type="button" class="dash-quick-btn' + (running ? ' is-on' : '') + '" id="dashShuttleStart"><span>🚌</span><b>' + (running ? '차량 운행 종료' : '차량 운행 시작') + '</b></button>' +
+          '</div>' +
+        '</section>' +
+        '<section class="dash-kpi-grid" aria-label="한눈에 보는 요약">' + kpi + '</section>' +
+        '<section class="dash-card" id="dashTodo">' +
+          '<div class="dash-card-head"><h3>✅ 오늘 바로 처리할 일</h3><span class="dash-card-n' + (todoN ? ' is-alert' : '') + '">' + (todoN ? '대기 ' + todoN + '건' : '0건') + '</span></div>' +
+          todoHtml +
+        '</section>' +
+        '<section class="dash-card">' +
+          '<div class="dash-card-head"><h3>🕐 부별 오늘 현황</h3><span class="dash-card-n">1부 16:00 · 2부 17:00 · 3부 18:00 · 4부 19:30</span></div>' +
+          '<div class="dash-parts">' + slotsHtml + '</div>' +
+        '</section>' +
+        '<section class="dash-card">' +
+          '<div class="dash-card-head"><h3>📢 다가오는 일정 · 공지</h3></div>' +
+          '<div class="dash-sn-list">' + sn.join('') + '</div>' +
+        '</section>' +
+      '</div>';
+
+    $all('[data-dash-go]', root).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var go = b.getAttribute('data-dash-go');
+        if (go === 'todo') {
+          var t = $('#dashTodo');
+          if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        showAdminSec(go);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+    $all('[data-dash-focus]', root).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-dash-focus');
+        showAdminSec('content');
+        setTimeout(function () {
+          var el = document.getElementById(id);
+          if (!el) return;
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var f = el.querySelector('input, textarea, select');
+          if (f) { try { f.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+        }, 90);
+      });
+    });
+    var pbtn = $('#dashParentBtn', root);
+    if (pbtn) pbtn.addEventListener('click', function () { switchTab('home'); });
+    var sbtn = $('#dashShuttleStart', root);
+    if (sbtn) sbtn.addEventListener('click', function () {
+      if (running) stopShuttleTracking(); else startShuttleTracking();
+      setTimeout(renderDirectorDashboard, 150);
+    });
+    $all('[data-dash-join-go]', root).forEach(function (b) {
+      b.addEventListener('click', function () {
+        showAdminSec('attend');
+        setTimeout(function () {
+          var el = $('#adminJoinReqs');
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 90);
+      });
+    });
+    $all('[data-dash-req-approve]', root).forEach(function (b) {
+      b.addEventListener('click', function () { resolveShuttleRequest(b.getAttribute('data-dash-req-approve'), true, b); });
+    });
+    $all('[data-dash-req-reject]', root).forEach(function (b) {
+      b.addEventListener('click', function () { resolveShuttleRequest(b.getAttribute('data-dash-req-reject'), false, b); });
+    });
+    $all('[data-dash-inq]', root).forEach(function (b) {
+      b.addEventListener('click', function () {
+        rpcCall('instructor_set_inquiry_status', { p_pin: ADMIN.pin, p_id: Number(b.getAttribute('data-dash-inq')), p_status: 'contacted' })
+          .then(function () { showToast('💬 문의를 연락 완료로 표시했습니다'); return loadInquiries(); })
+          .catch(function (e) { showToast((e && e.message) || '처리하지 못했습니다'); });
+      });
+    });
+  }
+
   function renderAdminReal() {
     var now = todayDate();
     $('#adminTodayLabel').textContent = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 (' + WEEK[now.getDay()] + ')';
@@ -3308,6 +3616,7 @@
     renderRosterSection(list, inactiveList);
     renderAdminJoinReqs();
     loadInstructorShuttle();
+    if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
   }
   function renderRosterSection(list, inactiveList) {
     list = list || adminActiveRoster();
@@ -3697,6 +4006,7 @@
       ADMIN_SHUTTLE.reqs = Array.isArray(res[2]) ? res[2] : [];
       renderAdminShuttle();
       updateCoursePushHint();
+      if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
     }).catch(function () { /* noop */ });
   }
   function rowShuttleDays(r) { return normalizeShuttleDays(r && r.shuttle_days); }
@@ -5104,6 +5414,7 @@
     return rpcCall('instructor_inquiries', { p_pin: ADMIN.pin }).then(function (data) {
       ADMIN.inquiries = Array.isArray(data) ? data : [];
       renderInquiries();
+      if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
     }).catch(function () { /* noop */ });
   }
 
@@ -5146,13 +5457,16 @@
       ADMIN.unlocked = true;
       ADMIN.pin = pin;
       ADMIN.role = role === 'shuttle' ? 'shuttle' : 'director';
+      if (ADMIN.role === 'director') { ADMIN.name = ADMIN.name || DIRECTOR_NAME; ui.adminSec = 'dash'; }
       var inp = $('#adminPinInput'); if (inp) inp.value = '';
-      showToast(ADMIN.role === 'shuttle' ? '🚌 차량실장님 모드로 잠금이 해제되었습니다' : '관장님 모드 잠금이 해제되었습니다');
+      showToast(ADMIN.role === 'shuttle' ? '🚌 차량실장님 모드로 잠금이 해제되었습니다' : ('🥋 ' + (ADMIN.name || DIRECTOR_NAME) + ' 관장님 — 대시보드가 열렸습니다'));
+      updateDirectorSwitchUI();
       if (sb) {
         if (ADMIN.role === 'shuttle') {
           renderAdmin();
         } else {
           Promise.all([adminRefreshRoster(), loadInquiries(), loadJoinRequests()]).then(function () { renderAdmin(); renderUploadKidOptions(); });
+          maybeBindDirectorAccount(pin);
         }
       } else {
         renderAdmin();
@@ -5177,13 +5491,15 @@
     ADMIN.unlocked = false;
     ADMIN.pin = '';
     ADMIN.role = '';
+    ADMIN.name = '';
     ADMIN_SHUTTLE.rows = [];
     ADMIN_SHUTTLE.live = null;
     ADMIN.joinReqs = { pending: [], recent: [] };
     ADMIN.joinSig = '';
-    ui.adminSec = 'attend';
+    ui.adminSec = 'dash';
     renderAdminJoinReqs();
     renderAdmin();
+    updateDirectorSwitchUI();
   }
 
   /* ----- 관장님 모드: 차량실장님 전용 PIN 변경 ----- */
@@ -5741,7 +6057,7 @@
       renderAdultExamCard();
       if (ui.tab === 'schedule') renderSchedule();
       if (ui.tab === 'notice') renderNotices();
-      if (ui.tab === 'admin' && ADMIN.unlocked) renderScheduleApps();
+      if (ui.tab === 'admin' && ADMIN.unlocked) { renderScheduleApps(); if (ui.adminSec === 'dash') renderDirectorDashboard(); }
     });
   }
   function loadAlbumFromDB() {
@@ -5786,7 +6102,11 @@
     }).catch(function () { setAuthUI(); });
     sb.auth.onAuthStateChange(function (evt, sess) {
       authSession = sess || null;
-      if (evt === 'SIGNED_OUT') { realMode = false; myChildren = []; dbAttendance = {}; resetJoinState(); }
+      if (evt === 'SIGNED_OUT') {
+        realMode = false; myChildren = []; dbAttendance = {}; resetJoinState();
+        ADMIN.sessionBound = false;
+        if (ADMIN.unlocked && ADMIN.pin === DIRECTOR_SESSION_PIN) lockAdmin();
+      }
       // 콜백 안에서 다른 Supabase 호출을 바로 하지 않도록 다음 틱에 처리
       setTimeout(function () { afterAuthChange(); }, 0);
     });
@@ -5794,15 +6114,22 @@
   function afterAuthChange() {
     if (authSession) {
       loadMyChildren();
+      checkDirectorSession();
+    } else if (PIN_SESSION && PIN_SESSION.director) {
+      // 새로고침 후에도 '이진성 + 관장님 PIN' 간편 로그인 유지 → 관장님 대시보드
+      pinRefresh().then(function (ok) { if (ok) restoreDirectorPinMode(); setAuthUI(); });
+      startPinPolling();
     } else if (PIN_SESSION) {
       // 새로고침 후에도 이름 + 4자리 번호 로그인 유지
       pinRefresh().then(function () { setAuthUI(); });
       startPinPolling();
     } else {
+      ADMIN.sessionBound = false;
       realMode = false;
       myChildren = [];
       resetJoinState();
       setAuthUI();
+      updateDirectorSwitchUI();
     }
   }
   function kakaoLogin() {
@@ -5812,8 +6139,7 @@
   function logout() {
     if (PIN_SESSION) pinLogout(false);
     if (authSession && sb) sb.auth.signOut();
-  }
-  /* ----- 상단 로그인 버튼 · 로그인/계정 모달 ----- */
+  }  /* ----- 상단 로그인 버튼 · 로그인/계정 모달 ----- */
   function openLoginModal() {
     var m = $('#loginModal');
     if (!m) return;
@@ -5881,7 +6207,11 @@
         var meta = (authSession.user && authSession.user.user_metadata) || {};
         var nick = meta.full_name || meta.name || meta.nickname || meta.preferred_username || (authSession.user.email ? String(authSession.user.email).split('@')[0] : '학부모');
         var adultsOnly = myChildren.length > 0 && myChildren.every(function (c) { return isAdultFields(c.clsName, c.grade); });
-        if (adultsOnly) {
+        if (ADMIN.sessionBound) {
+          $('#authUserName').textContent = (ADMIN.name || DIRECTOR_NAME) + ' 관장님';
+          $('#authUserAvatar').textContent = '진';
+          $('#authUserSub').textContent = '관장님 계정 · 카카오 로그인';
+        } else if (adultsOnly) {
           var ac = myChildren[0];
           $('#authUserName').textContent = ac.name + ' 관원님';
           $('#authUserAvatar').textContent = ac.initial;
@@ -5893,6 +6223,10 @@
             ? '연결된 자녀 · ' + myChildren.map(function (c) { return c.name; }).join(', ')
             : '관원을 처음 한 번만 연결해 주세요';
         }
+      } else if (PIN_SESSION && PIN_SESSION.director) {
+        $('#authUserName').textContent = DIRECTOR_NAME + ' 관장님';
+        $('#authUserAvatar').textContent = '진';
+        $('#authUserSub').textContent = '관장님 계정 · 간편 로그인';
       } else {
         var child = myChildren[0];
         var cname = child ? child.name : (PIN_SESSION.name || '관원');
@@ -6128,7 +6462,7 @@
       if (!raw) return null;
       var s = JSON.parse(raw);
       if (s && s.name && s.pin && /^\d{4}$/.test(String(s.pin))) {
-        return { name: String(s.name), pin: String(s.pin), studentId: s.studentId || null };
+        return { name: String(s.name), pin: String(s.pin), studentId: s.studentId || null, director: !!s.director };
       }
     } catch (e) { /* noop */ }
     return null;
@@ -6155,7 +6489,23 @@
     if (!sb) { pinMsgShow('서버에 연결할 수 없습니다.'); return; }
     var btn = $('#pinForm button[type="submit"]');
     if (btn) btn.disabled = true;
-    rpcCall('student_pin_login', { p_name: name, p_pin: pin }).then(function (data) {
+    var isDirectorName = name.replace(/\s|관장님/g, '') === DIRECTOR_NAME;
+    var loginCall = isDirectorName
+      ? rpcCall('director_pin_login', { p_name: name, p_pin: pin }).then(function (r) {
+          if (!r || !r.ok) throw new Error('이진성 관장님 PIN이 올바르지 않습니다.');
+          return r;
+        })
+      : rpcCall('student_pin_login', { p_name: name, p_pin: pin });
+    loginCall.then(function (data) {
+      if (isDirectorName) {
+        PIN_SESSION = { name: DIRECTOR_NAME, pin: pin, director: true, studentId: null };
+        savePinSession();
+        if ($('#pinCode')) $('#pinCode').value = '';
+        pinMsgShow('');
+        applyDirectorPinSession();
+        showToast('🥋 ' + DIRECTOR_NAME + ' 관장님 — 관장님 대시보드로 들어갑니다');
+        return;
+      }
       if (!data || !data.student) throw new Error('이름 또는 4자리 번호가 올바르지 않습니다.');
       PIN_SESSION = { name: name, pin: pin, studentId: data.student.id };
       savePinSession();
@@ -6181,17 +6531,30 @@
     loadMyApplications();
   }
   function pinRefresh() {
-    if (!sb || !PIN_SESSION) return Promise.resolve();
+    if (!sb || !PIN_SESSION) return Promise.resolve(false);
     var ps = PIN_SESSION;
+    if (ps.director) {
+      // '이진성 + 관장님 PIN' 간편 로그인 — 서버에 PIN을 다시 확인한다
+      return rpcCall('director_pin_login', { p_name: DIRECTOR_NAME, p_pin: ps.pin }).then(function (r) {
+        if (!PIN_SESSION || PIN_SESSION.pin !== ps.pin) return false;
+        if (!r || !r.ok) {
+          pinLogout(true);
+          showToast('관장님 간편 로그인이 해제되었습니다');
+          return false;
+        }
+        return true;
+      }).catch(function () { return false; });
+    }
     return rpcCall('student_pin_login', { p_name: ps.name, p_pin: ps.pin }).then(function (data) {
-      if (!PIN_SESSION || PIN_SESSION.pin !== ps.pin) return;
+      if (!PIN_SESSION || PIN_SESSION.pin !== ps.pin) return false;
       if (!data || !data.student) {
         pinLogout(true);
         showToast('간편 로그인이 해제되었습니다. 관장님께 문의해 주세요');
-        return;
+        return false;
       }
       applyPinData(data);
-    }).catch(function () { /* 네트워크 오류는 다음 주기에 다시 시도 */ });
+      return true;
+    }).catch(function () { return false; /* 네트워크 오류는 다음 주기에 다시 시도 */ });
   }
   function startPinPolling() {
     if (pinPollTimer) clearInterval(pinPollTimer);
@@ -6221,8 +6584,10 @@
   }
   function pinLogout(silent) {
     stopPinPolling();
+    var wasDirectorPin = !!(PIN_SESSION && PIN_SESSION.director);
     PIN_SESSION = null;
     try { localStorage.removeItem(PIN_KEY); } catch (e) { /* noop */ }
+    if (wasDirectorPin && ADMIN.unlocked && ADMIN.role === 'director' && ADMIN.pin !== DIRECTOR_SESSION_PIN) lockAdmin();
     if (!authSession) restoreDemoMode();
     setAuthUI();
     if (!silent) showToast('로그아웃했습니다');
@@ -6648,8 +7013,13 @@
     if (addKidForm) addKidForm.addEventListener('submit', handleAddKidSubmit);
     bindLoginModal();
     bindAdminSubtabs();
-    showAdminSec(ui.adminSec || 'attend');
+    showAdminSec(ui.adminSec || 'dash');
     bindAdminFilters();
+    var directorReturn = $('#directorReturnBtn');
+    if (directorReturn) directorReturn.addEventListener('click', function () {
+      ui.adminSec = 'dash';
+      switchTab('admin');
+    });
     var akClassSel = $('#akClass');
     if (akClassSel) akClassSel.addEventListener('change', syncAddKidClassUI);
     var akRouteSel = $('#akShuttleRoute');
@@ -6806,7 +7176,8 @@
     startShuttleLivePolling();
     setInterval(function () {
       if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && !document.hidden) loadInstructorShuttle();
-      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && (ui.adminSec === 'attend' || ui.adminSec === 'roster') && !document.hidden) loadJoinRequests();
+      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && (ui.adminSec === 'attend' || ui.adminSec === 'roster' || ui.adminSec === 'dash') && !document.hidden) loadJoinRequests();
+      if (sb && ADMIN.unlocked && ADMIN.pin && ui.tab === 'admin' && ui.adminSec === 'dash' && !document.hidden) loadInquiries();
     }, 10000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && ADMIN_SHUTTLE.tracking && !ADMIN_SHUTTLE.wakeLock) requestShuttleWakeLock();

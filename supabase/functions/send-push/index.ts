@@ -243,12 +243,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // 1) PIN 검증 (sha256 hex)
     //    · 관장님 PIN(instructor_pin_hash) → 모든 모드 허용
     //    · 차량실장님 PIN(shuttle_pin_hash) → 차량 시간 변동 안내(mode === 'shuttle_eta')만 허용
-    const settingRows = await restGet(`app_settings?key=in.(instructor_pin_hash,shuttle_pin_hash)&select=key,value`);
+    const settingRows = await restGet(`app_settings?key=in.(instructor_pin_hash,shuttle_pin_hash,director_user_id)&select=key,value`);
     const hashOf = (k: string) => String((settingRows.find((r: any) => r.key === k) || {}).value || '');
     const directorHash = hashOf('instructor_pin_hash');
     const shuttleHash = hashOf('shuttle_pin_hash');
     const got = await sha256Hex(pin);
-    const isDirector = !!directorHash && directorHash === got;
+    let isDirector = !!directorHash && directorHash === got;
+    // 관장님 카카오 로그인 직행 모드: 바인딩된 관장님 계정의 유효한 세션 토큰이면 PIN 없이 허용
+    //   (verify_jwt=false 이므로 토큰 서명은 Supabase Auth /auth/v1/user 로 직접 확인한다)
+    const authHeader = req.headers.get('Authorization') || '';
+    const directorUid = hashOf('director_user_id');
+    if (!isDirector && directorUid && /^Bearer\s+/i.test(authHeader)) {
+      try {
+        const ur = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+          headers: { Authorization: authHeader, apikey: SERVICE_KEY },
+        });
+        if (ur.ok) {
+          const u: any = await ur.json();
+          if (u && String(u.id) === directorUid) isDirector = true;
+        }
+      } catch { /* 토큰 확인 실패 → PIN 검증 결과만 사용 */ }
+    }
     const isShuttleEta = !!shuttleHash && shuttleHash === got && mode === 'shuttle_eta';
     if (!isDirector && !isShuttleEta) return jsonResp(401, { error: 'PIN이 올바르지 않습니다.' });
 
