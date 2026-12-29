@@ -1642,8 +1642,8 @@ ul{margin:0;padding:0;list-style:none}
 .guest-badge{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:800;background:var(--navy-100);color:var(--navy-500);white-space:nowrap}
 .guest-badge.is-off{background:#EEF1F6;color:#6A798F}
 .guest-ic{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;font-size:28px;background:linear-gradient(135deg,#17325C,#0F2342);box-shadow:0 8px 18px rgba(15,35,66,.22);position:relative;z-index:1}
-.guest-ic.is-kendo-men{background:#fff;border:1px solid rgba(15,23,42,.08);padding:5px;box-shadow:0 8px 18px rgba(15,35,66,.12);overflow:hidden}
-.guest-ic-img{width:100%;height:100%;object-fit:contain;border-radius:14px;display:block}
+.guest-ic.is-kendo-men{display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid rgba(15,23,42,.08);padding:5px;box-shadow:0 8px 18px rgba(15,35,66,.12);overflow:hidden}
+.guest-ic-img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px;display:block}
 .guest-title{font-family:var(--serif);font-size:17px;font-weight:900;color:var(--navy);line-height:1.45;letter-spacing:-.01em;position:relative;z-index:1}
 .guest-desc{font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.65;position:relative;z-index:1}
 .today-card.is-guest .btn,#missionGuest .btn{margin-top:4px;position:relative;z-index:1}
