@@ -6139,7 +6139,8 @@
   function logout() {
     if (PIN_SESSION) pinLogout(false);
     if (authSession && sb) sb.auth.signOut();
-  }  /* ----- 상단 로그인 버튼 · 로그인/계정 모달 ----- */
+  }
+  /* ----- 상단 로그인 버튼 · 로그인/계정 모달 ----- */
   function openLoginModal() {
     var m = $('#loginModal');
     if (!m) return;
