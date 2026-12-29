@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261229b">
+<link rel="stylesheet" href="css/app.css?v=20261229c">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -80,8 +80,8 @@
           <form class="auth-match auth-pin-form" id="pinForm" hidden novalidate>
             <strong>이름 + 4자리 번호 <em>간편 로그인</em></strong>
             <small>카카오 계정이 없는 관원도 이름과 관장님이 정해 준 4자리 번호로 로그인할 수 있어요.</small>
-            <input type="text" id="pinName" placeholder="관원 이름 (예: 김도은)" autocomplete="off" maxlength="30">
-            <input type="password" id="pinCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 번호 (예: 2222)" autocomplete="off" aria-label="4자리 간편번호">
+            <input type="text" id="pinName" placeholder="관원 이름" autocomplete="off" maxlength="30">
+            <input type="password" id="pinCode" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 번호" autocomplete="off" aria-label="4자리 간편번호">
             <button type="submit" class="btn btn-navy btn-block">간편 로그인</button>
             <p class="auth-msg" id="pinMsg" hidden></p>
           </form>
@@ -97,7 +97,7 @@
         <form class="auth-match" id="matchForm" hidden novalidate>
           <strong>관원 연결하기 <em>처음 1회</em></strong>
           <small>본인 또는 자녀 이름과 등록 연락처가 도장 명부와 일치하면 바로 연결됩니다.</small>
-          <input type="text" id="matchName" placeholder="본인 또는 자녀 이름 (예: 김도경)" autocomplete="off">
+          <input type="text" id="matchName" placeholder="본인 또는 자녀 이름" autocomplete="off">
           <input type="tel" id="matchPhone" placeholder="등록 연락처 (예: 010-0000-0000)" autocomplete="off">
           <button type="submit" class="btn btn-navy btn-block">관원 연결하기</button>
           <p class="auth-msg" id="matchMsg" hidden></p>
@@ -192,7 +192,7 @@
         <p class="push-hint" id="pushHint" hidden></p>
       </article>
 
-      <article class="card attendance-card">
+      <article class="card attendance-card" id="attendanceCard">
         <div class="seg-head">
           <h2>이번 달 출석</h2>
           <span class="seg-sub" id="attMonthLabel"></span>
@@ -239,7 +239,7 @@
         </a>
       </div>
 
-      <p class="sim-note" id="homeModeNote"><i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 아이의 등·하원이 실시간으로 연결됩니다.</span></p>
+      <p class="sim-note" id="homeModeNote"><i></i><span>로그인 전에는 도장의 공개 정보인 <b>일정안내</b>·<b>공지사항</b>만 보입니다. 로그인하면 관원의 기록이 여기에 연결됩니다.</span></p>
     </section>
 
     <!-- ===== VIEW: 일정안내 ===== -->
@@ -309,11 +309,12 @@
         <span class="gc-go">새 창에서 열기 ↗</span>
       </a>
 
+      <div id="missionGuest"></div>
       <div id="missionHero"></div>
       <div id="missionList"></div>
       <div id="stickerHistory"></div>
 
-      <div class="view-head view-head--sub">
+      <div class="view-head view-head--sub" id="gearHead">
         <div>
           <p class="view-eyebrow">GEAR COLLECTION</p>
           <h2 class="view-title view-title--sm">장비 도감</h2>
@@ -321,7 +322,7 @@
         <span class="seg-sub" id="gearCycleLabel"></span>
       </div>
       <div class="gear-grid" id="gearGrid"></div>
-      <p class="sim-note"><i></i><span>칭찬 스티커는 <b>관장님 모드</b>에서 줄 수 있고, 해금된 장비는 여기서 자유롭게 장착·해제할 수 있습니다.</span></p>
+      <p class="sim-note" id="missionNote"><i></i><span>칭찬 스티커는 <b>관장님 모드</b>에서 줄 수 있고, 해금된 장비는 여기서 자유롭게 장착·해제할 수 있습니다.</span></p>
     </section>
 
     <!-- ===== VIEW: 수련앨범 ===== -->
@@ -712,8 +713,6 @@
               <span>관원 <em>선택</em></span>
               <select id="upKid">
                 <option value="">전체 / 반 전체</option>
-                <option value="dokyung">김도경</option>
-                <option value="doeun">김도은</option>
               </select>
             </label>
           </div>
@@ -1018,6 +1017,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261229b"></script>
+<script src="js/app.js?v=20261229c"></script>
 </body>
 </html>

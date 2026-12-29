@@ -114,13 +114,10 @@
   function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
 
   /* =============== 데이터 =============== */
-  var KIDS = {
-    dokyung: { id: 'dokyung', name: '김도경', grade: '초4', clsName: '유초등부', initial: '도', absences: [4, 15], classTime: '16:00 – 17:00' },
-    doeun: { id: 'doeun', name: '김도은', grade: '초3', clsName: '유초등부', initial: '은', absences: [9], classTime: '16:00 – 17:00' }
-  };
-  var KID_ORDER = ['dokyung', 'doeun'];
-  var DEMO_KIDS = KIDS;                 // 체험 모드 원본 (간편 로그아웃 시 되돌리기용)
-  var DEMO_KID_ORDER = KID_ORDER.slice();
+  // 로그인 전(비로그인) 화면에는 관원 데이터를 표시하지 않습니다 — 예시 관원 하드코딩 없음.
+  // 실제 관원은 로그인 후 DB(students)에서 불러와 applyRealChildren() 이 채웁니다.
+  var KIDS = {};
+  var KID_ORDER = [];
 
   /* =============== 급수/단수 · 수련 레벨 · 칭찬 스티커 · 검도 장비 =============== */
   var RANK_OPTIONS = ['무급', '5급', '4급', '3급', '2급', '1급', '초단', '2단', '3단', '4단', '5단', '6단', '7단', '8단'];
@@ -143,48 +140,6 @@
   function gearById(id) { for (var i = 0; i < GEAR.length; i++) if (GEAR[i].id === id) return GEAR[i]; return null; }
   function defaultEquipped() { return { top: true, hakama: false, shinai: false, gasang: false, gap: false, tenugui: false, koteL: false, koteR: false, men: false }; }
 
-  var SEED_LOGS = {
-    dokyung: [
-      { date: '2026-12-22', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-12-21', reason: '기본기 자세', delta: 1 },
-      { date: '2026-12-19', reason: '이번 달 15회 출석 미션', delta: 3 },
-      { date: '2026-12-18', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-12-17', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-16', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-12-15', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-14', reason: '기본기 자세', delta: 1 },
-      { date: '2026-12-12', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-11', reason: '연속 5일 등원 미션', delta: 2 },
-      { date: '2026-12-11', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-12-10', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-12-09', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-08', reason: '기본기 자세', delta: 1 },
-      { date: '2026-12-07', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-12-05', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-12-03', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-02', reason: '기본기 자세', delta: 1 },
-      { date: '2026-12-01', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-11-30', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-11-28', reason: '기본기 자세', delta: 1 },
-      { date: '2026-11-27', reason: '정리정돈', delta: 1 },
-      { date: '2026-11-26', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-11-25', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-11-24', reason: '기본기 자세', delta: 1 },
-      { date: '2026-11-21', reason: '정리정돈', delta: 1 },
-      { date: '2026-11-20', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-11-19', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-11-18', reason: '기본기 자세', delta: 1 }
-    ],
-    doeun: [
-      { date: '2026-12-22', reason: '예의바른 인사', delta: 1 },
-      { date: '2026-12-19', reason: '큰 목소리 기합', delta: 1 },
-      { date: '2026-12-18', reason: '이번 달 15회 출석 미션', delta: 3 },
-      { date: '2026-12-17', reason: '기본기 자세', delta: 1 },
-      { date: '2026-12-16', reason: '정리정돈', delta: 1 },
-      { date: '2026-12-15', reason: '연속 5일 등원 미션', delta: 2 }
-    ]
-  };
-
   var CLASS_LABEL = { kids: '초등부', youth: '중·고등부', adult: '성인부', event: '심사·대회' };
   var CLASS_FILTERS = [
     { key: 'all', label: '전체' },
@@ -204,39 +159,25 @@
 
   /* =============== 상태 =============== */
   var STORAGE_KEY = 'jinseong-kendo-app-v1';
+  // 로그인 전 기본 상태는 비어 있습니다 (관원 데이터 없음). 로그인 후 DB 값으로 채웁니다.
   var DEFAULT_STATE = {
-    activeKid: 'dokyung',
-    attendance: {
-      dokyung: { status: 'in', inTime: '16:05', outTime: null },
-      doeun: { status: 'out', inTime: '15:55', outTime: '18:10' }
-    },
+    activeKid: null,
+    attendance: {},
     customAlbum: [],
     albumSeen: false,
     // 급수/단수
-    ranks: { dokyung: '초단', doeun: '2급' },
+    ranks: {},
     // 스티커: stickers = 현재 레벨 사이클 스티커(장비 해금 기준), lifetime = 누적 칭찬 스티커
-    stickers: { dokyung: 32, doeun: 9 },
-    lifetime: { dokyung: 72, doeun: 9 },
+    stickers: {},
+    lifetime: {},
     // 수련 레벨과 달성 훈장(별)
-    level: { dokyung: 2, doeun: 1 },
-    stars: { dokyung: 1, doeun: 0 },
-    levelLog: {
-      dokyung: [{ date: '2026-11-17', from: 1, to: 2, name: '수련생', stars: 1, cycleStickers: 40, total: 40 }],
-      doeun: []
-    },
-    stickerLog: SEED_LOGS,
+    level: {},
+    stars: {},
+    levelLog: {},
+    stickerLog: {},
     // 장비 9단계: 해금 목록 · 착용 상태
-    gear: {
-      dokyung: {
-        unlocked: ['top', 'hakama', 'shinai', 'gasang', 'gap', 'tenugui', 'koteL'],
-        equipped: { top: true, hakama: true, shinai: true, gasang: true, gap: true, tenugui: true, koteL: true, koteR: false, men: false }
-      },
-      doeun: {
-        unlocked: ['top', 'hakama'],
-        equipped: { top: true, hakama: true, shinai: false, gasang: false, gap: false, tenugui: false, koteL: false, koteR: false, men: false }
-      }
-    },
-    gearNews: { dokyung: false, doeun: false }
+    gear: {},
+    gearNews: {}
   };
   var state = loadState();
   var ui = {
@@ -251,7 +192,7 @@
     modalItem: null,
     modalPlaying: false,
     logExpanded: false,
-    reason: { dokyung: PRAISE_REASONS[0], doeun: PRAISE_REASONS[0] },
+    reason: {},
     levelUpFx: null,
     adminSec: 'dash',
     showInactive: false,
@@ -704,7 +645,7 @@
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     var kidSwitch = $('#kidSwitch');
-    kidSwitch.style.display = name === 'admin' ? 'none' : '';
+    kidSwitch.style.display = (name === 'admin' || !KID_ORDER.length) ? 'none' : '';
     if (name === 'album') {
       if (!state.albumSeen) { state.albumSeen = true; saveState(); }
       $('#albumTabDot').classList.add('off');
@@ -730,6 +671,8 @@
   /* =============== 헤더: 관원 전환 =============== */
   function renderKidSwitch() {
     var box = $('#kidSwitch');
+    if (!box) return;
+    box.style.display = (!KID_ORDER.length || ui.tab === 'admin') ? 'none' : '';
     box.innerHTML = KID_ORDER.map(function (id) {
       var k = KIDS[id];
       var st = state.attendance[id].status;
@@ -753,10 +696,80 @@
     });
   }
 
+  /* =============== 로그인 전(비로그인) · 관원 미연결 안내 =============== */
+  function isDirectorGuest() {
+    return !!((PIN_SESSION && PIN_SESSION.director) || (ADMIN.unlocked && ADMIN.role === 'director') || ADMIN.sessionBound);
+  }
+  function guestNotice(kind) {
+    if (isDirectorGuest()) {
+      return {
+        title: '관장님 계정에는 연결된 관원이 없어요',
+        desc: '관원·학부모가 카카오 로그인 또는 이름 + 4자리 번호로 로그인하면 ' +
+          (kind === 'mission' ? '칭찬 스티커와 장비·미션 현황이' : '출결·차량·수련앨범·장비 현황이') + ' 여기에 표시됩니다.',
+        login: false
+      };
+    }
+    if (isLoggedIn()) {
+      return {
+        title: '아직 연결된 관원이 없어요',
+        desc: '위의 로그인 카드에서 관원을 연결하거나, 도장에 신규 관원 등록을 신청해 주세요.',
+        login: false
+      };
+    }
+    if (kind === 'mission') {
+      return {
+        title: '로그인하면 내 아이(관원)의 출결·차량·수련앨범·장비 현황을 실시간으로 확인할 수 있어요',
+        desc: '칭찬 스티커와 검도 장비 9단계, 이번 달 출석 미션은 로그인 후 내 관원 화면에서 확인할 수 있어요.',
+        login: true
+      };
+    }
+    return {
+      title: '로그인하면 내 아이(관원)의 출결·차량·수련앨범·장비 현황을 실시간으로 확인할 수 있어요',
+      desc: '카카오 로그인 또는 이름 + 4자리 번호로 로그인해 주세요. 로그인 전에도 일정안내와 공지사항은 바로 볼 수 있어요.',
+      login: true
+    };
+  }
+  function guestCardHTML(kind) {
+    var g = guestNotice(kind);
+    var badgeTxt = isDirectorGuest() ? '관장님' : (isLoggedIn() ? '관원 미연결' : '로그인 전');
+    var badgeOff = isLoggedIn() || isDirectorGuest();
+    return '<div class="guest-top"><span class="guest-eyebrow">JINSEONG KENDO · MEMBER</span>' +
+        '<span class="guest-badge' + (badgeOff ? ' is-off' : '') + '">' + badgeTxt + '</span></div>' +
+      '<span class="guest-ic" aria-hidden="true">' + (kind === 'mission' ? '🎒' : '🥋') + '</span>' +
+      '<h2 class="guest-title">' + g.title + '</h2>' +
+      '<p class="guest-desc">' + g.desc + '</p>' +
+      (g.login ? '<button type="button" class="btn btn-navy btn-block js-guest-login">로그인하기</button>' : '');
+  }
+  function bindGuestLogin(root) {
+    $all('.js-guest-login', root).forEach(function (b) {
+      b.addEventListener('click', function () { openLoginModal(); });
+    });
+  }
+  function renderGuestHome() {
+    var card = $('#todayCard');
+    if (card) {
+      card.classList.add('is-guest');
+      card.innerHTML = guestCardHTML('home');
+      bindGuestLogin(card);
+    }
+    var sc = $('#shuttleCard');
+    if (sc && (!sc.hidden || sc.innerHTML)) { sc.hidden = true; sc.innerHTML = ''; sc.removeAttribute('data-built'); destroyShuttleMap(); }
+    var ec = $('#adultExamCard'); if (ec) { ec.hidden = true; ec.innerHTML = ''; ec.onclick = null; ec.onkeydown = null; }
+    var dc = $('#adultDanCard'); if (dc) { dc.hidden = true; dc.innerHTML = ''; }
+    var ac = $('#attendanceCard'); if (ac) ac.hidden = true;
+    var pc = $('#pushCard'); if (pc) pc.hidden = true;
+    updateModeNote();
+  }
+
   /* =============== 홈: 오늘의 등·하원 =============== */
   function renderHome() {
     var kid = KIDS[state.activeKid];
-    var att = state.attendance[state.activeKid];
+    if (!kid) { renderGuestHome(); return; }
+    var card = $('#todayCard');
+    if (card) card.classList.remove('is-guest');
+    var ac = $('#attendanceCard'); if (ac) ac.hidden = false;
+    var pc = $('#pushCard'); if (pc) pc.hidden = false;
+    var att = state.attendance[state.activeKid] || { status: 'none', inTime: null, outTime: null };
     var now = todayDate();
     var todayLabel = (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + WEEK[now.getDay()] + '요일 · 오늘';
 
@@ -1704,7 +1717,8 @@
 
   function renderAttendance() {
     var kid = KIDS[state.activeKid];
-    var att = state.attendance[state.activeKid];
+    if (!kid) return;
+    var att = state.attendance[state.activeKid] || { status: 'none', inTime: null, outTime: null };
     var now = todayDate();
     var y = now.getFullYear(), m = now.getMonth() + 1;
     var days = new Date(y, m, 0).getDate();
@@ -1780,7 +1794,8 @@
 
   function showAttDetail(day) {
     var kid = KIDS[state.activeKid];
-    var att = state.attendance[state.activeKid];
+    if (!kid) return;
+    var att = state.attendance[state.activeKid] || { status: 'none', inTime: null, outTime: null };
     var now = todayDate();
     var d = parseISO(isoDate(now).slice(0, 8) + pad(day));
     var isToday = sameDay(d, now);
@@ -2625,13 +2640,6 @@
       s += '<path d="M84 86 Q80 44 120 41 Q160 44 156 86 Q147 62 133 59 Q124 71 112 63 Q98 68 84 86 Z" fill="' + hair + '"/>';
       s += '<path d="M95 63 Q108 50 128 49" stroke="rgba(255,255,255,.16)" stroke-width="2.4" fill="none" stroke-linecap="round"/>';
       s += '<path d="M130 52 Q140 56 146 66" stroke="rgba(255,255,255,.1)" stroke-width="1.8" fill="none" stroke-linecap="round"/>';
-      if (kidId === 'doeun') {
-        s += '<path d="M85 82 Q72 95 77 118 Q86 119 89 101 Z" fill="' + hair + '"/>';
-        s += '<path d="M155 82 Q168 95 163 118 Q154 119 151 101 Z" fill="' + hair + '"/>';
-        s += '<path d="M78 104 Q76 110 79 115 M162 104 Q164 110 161 115" stroke="rgba(255,255,255,.12)" stroke-width="1.4" fill="none" stroke-linecap="round"/>';
-        s += '<circle cx="146" cy="60" r="4.4" fill="' + u('gold') + '" stroke="#A97F2E" stroke-width=".8"/>';
-        s += '<circle cx="144.8" cy="58.8" r="1.2" fill="rgba(255,255,255,.6)"/>';
-      }
       s += '<path d="M99 85.5 Q106 82 113 85.5 M127 85.5 Q134 82 141 85.5" stroke="#1B2A44" stroke-width="2.1" fill="none" stroke-linecap="round"/>';
       s += '<ellipse cx="106" cy="95.5" rx="3.9" ry="5.1" fill="#1B2A44"/><ellipse cx="134" cy="95.5" rx="3.9" ry="5.1" fill="#1B2A44"/>';
       s += '<circle cx="107.4" cy="93.6" r="1.5" fill="#fff"/><circle cx="135.4" cy="93.6" r="1.5" fill="#fff"/>';
@@ -2710,6 +2718,10 @@
     var hero = $('#missionHero');
     if (!hero) return;
     var kid = KIDS[kidId];
+    if (!kid) { renderMissionGuest(); return; }
+    setMissionPersonalHidden(false);
+    var missionGuest = $('#missionGuest');
+    if (missionGuest) { missionGuest.hidden = true; missionGuest.innerHTML = ''; }
     var g = state.gear[kidId];
     var stk = state.stickers[kidId] || 0;
     var life = state.lifetime[kidId] || stk;
@@ -2862,6 +2874,31 @@
     if (more) more.addEventListener('click', function () { ui.logExpanded = !ui.logExpanded; renderMission(); });
     var lu = $('#levelUpBtn');
     if (lu) lu.addEventListener('click', function () { doLevelUp(kidId); });
+  }
+
+  /* =============== 장비·미션: 로그인 전(관원 미연결) 안내 =============== */
+  function setMissionPersonalHidden(hidden) {
+    ['#gearCount', '#missionHero', '#missionList', '#stickerHistory', '#gearHead', '#gearGrid', '#missionNote'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.hidden = hidden;
+    });
+    if (hidden) {
+      // 숨긴 개인 카드 안에 이전 로그인 관원 데이터가 남지 않도록 비운다
+      ['#missionHero', '#missionList', '#stickerHistory', '#gearGrid'].forEach(function (sel) {
+        var el = $(sel);
+        if (el) el.innerHTML = '';
+      });
+      var cyc = $('#gearCycleLabel'); if (cyc) cyc.textContent = '';
+      var gc = $('#gearCount'); if (gc) gc.textContent = '0/9';
+    }
+  }
+  function renderMissionGuest() {
+    setMissionPersonalHidden(true);
+    var box = $('#missionGuest');
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = guestCardHTML('mission');
+    bindGuestLogin(box);
   }
 
   /* =============== 관장님 모드 (PIN 잠금 · 실서버 RPC) =============== */
@@ -6262,9 +6299,9 @@
       startPinPolling();
     } else {
       ADMIN.sessionBound = false;
-      realMode = false;
       myChildren = [];
       resetJoinState();
+      restoreDemoMode();
       setAuthUI();
       updateDirectorSwitchUI();
     }
@@ -6327,7 +6364,7 @@
       if (res.error) { setAuthUI(); return; }
       myChildren = (res.data || []).map(mapStudent);
       if (myChildren.length) enterRealMode();
-      else setAuthUI();
+      else { restoreDemoMode(); setAuthUI(); }
       if (authSession) loadMyJoinRequests();
     });
   }
@@ -6376,7 +6413,16 @@
           : '간편 로그인 · 이름 + 4자리 번호';
       }
     }
-    if (!logged) PUSH.syncedFor = '';
+    if (!logged) {
+      PUSH.syncedFor = '';
+      // 로그아웃 후에도 이전 관원 이름이 숨김 DOM에 남지 않도록 초기화
+      if ($('#authUserName')) $('#authUserName').textContent = '로그인됨';
+      if ($('#authUserSub')) $('#authUserSub').textContent = '연결 완료';
+      if ($('#authUserAvatar')) $('#authUserAvatar').textContent = '관';
+      if ($('#loginModalName')) $('#loginModalName').textContent = '로그인됨';
+      if ($('#loginModalSub')) $('#loginModalSub').textContent = '';
+      if ($('#loginModalAvatar')) $('#loginModalAvatar').textContent = '관';
+    }
     var hb = $('#headerAuthBtn');
     if (hb) {
       hb.textContent = logged ? '계정' : '로그인';
@@ -6406,8 +6452,12 @@
       el.innerHTML = '<i></i><span><b>간편 로그인</b>(이름 + 4자리 번호)으로 연결되었습니다 — 관장님이 ' + (adult ? '출석을' : '등원·하원을') + ' 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
     } else if (realMode) {
       el.innerHTML = '<i></i><span>실시간 서버와 연결되었습니다 — 관장님이 등원·하원을 처리하면 이 화면에 <b>바로</b> 반영됩니다.</span>';
+    } else if (isDirectorGuest()) {
+      el.innerHTML = '<i></i><span>관장님 계정으로 보고 있습니다 — 관원 화면은 관원·학부모가 로그인했을 때 표시됩니다.</span>';
+    } else if (isLoggedIn()) {
+      el.innerHTML = '<i></i><span>아직 연결된 관원이 없습니다 — 로그인 카드에서 관원을 연결하거나 신규 등록을 신청해 주세요.</span>';
     } else {
-      el.innerHTML = '<i></i><span>지금은 <b>체험 모드</b>입니다 — 예시 관원(김도경·김도은)의 화면이 보입니다. <b>카카오로 로그인</b>하면 실제 관원의 등·하원이 실시간으로 연결됩니다.</span>';
+      el.innerHTML = '<i></i><span>로그인 전에는 도장의 공개 정보인 <b>일정안내</b>·<b>공지사항</b>만 보입니다. 로그인하면 관원의 기록이 여기에 연결됩니다.</span>';
     }
   }
   function handleMatchSubmit(e) {
@@ -6706,9 +6756,10 @@
     pinPollTimer = null;
   }
   function restoreDemoMode() {
-    KID_ORDER = DEMO_KID_ORDER.slice();
-    KIDS = DEMO_KIDS;
-    state = loadState();
+    // 로그아웃 · 관원 미연결 → 로그인 전 상태(관원 데이터 없음)로 되돌린다
+    KID_ORDER = [];
+    KIDS = {};
+    state = clone(DEFAULT_STATE);
     realMode = false;
     myChildren = [];
     dbAttendance = {};
@@ -6716,6 +6767,10 @@
     shuttleStatus = {};
     shuttleOutStatus = {};
     SHUTTLE_LIVE.data = null;
+    // 앨범 모달 등에 이전 관원 이름이 남지 않도록
+    var mm = $('#modalMeta'); if (mm) mm.innerHTML = '';
+    var mt = $('#modalTitle'); if (mt) mt.textContent = '';
+    var mc = $('#modalComment'); if (mc) mc.textContent = '';
     refreshAll();
     if (ui.tab === 'mission') renderMission();
     if (ui.tab === 'album') renderAlbum();
