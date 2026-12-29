@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261229a">
+<link rel="stylesheet" href="css/app.css?v=20261229b">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body class="app-body">
@@ -554,6 +554,51 @@
       </section>
 
       <section class="admin-sec" data-admin-sec="content" hidden>
+      <article class="card add-kid-card add-notice-card">
+        <div class="seg-head">
+          <h2>새 공지사항 등록</h2>
+          <span class="seg-sub">공지사항 탭 · 홈 상단 배너에 표시</span>
+        </div>
+        <form id="addNoticeForm" class="add-kid-form" novalidate>
+          <div class="field-row">
+            <label class="field">
+              <span>공지 제목 <em>필수</em></span>
+              <input type="text" id="anTitle" placeholder="예) 신정 연휴 휴관 안내" autocomplete="off" maxlength="80">
+            </label>
+            <label class="field">
+              <span>분류</span>
+              <select id="anTag">
+                <option value="안내">안내</option>
+                <option value="필독">필독</option>
+                <option value="일정">일정</option>
+                <option value="모집">모집</option>
+                <option value="휴관">휴관</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>공지 날짜 <em>선택 — 비우면 오늘</em></span>
+              <input type="date" id="anDate">
+            </label>
+            <div class="field notice-pin-field">
+              <span>상단 고정 <em>선택</em></span>
+              <label class="chk notice-pin-chk"><input type="checkbox" id="anPinned"><span>📌 맨 위에 고정</span></label>
+            </div>
+          </div>
+          <label class="field">
+            <span>공지 내용 <em>필수 — 줄바꿈으로 문단 구분</em></span>
+            <textarea id="anBody" rows="4" placeholder="예) 1월 1일(금)은 신정 연휴로 휴관합니다.&#10;2일(토)부터 정상 수련합니다."></textarea>
+          </label>
+          <button type="submit" class="btn btn-navy btn-block">공지사항 등록</button>
+          <p class="auth-msg" id="addNoticeMsg" hidden></p>
+        </form>
+        <div class="admin-notice-manage">
+          <div class="anm-head"><strong>등록된 공지사항</strong><span id="adminNoticeCount"></span></div>
+          <div id="adminNoticeList" class="anm-list"></div>
+        </div>
+      </article>
+
       <article class="card add-kid-card add-sched-card">
         <div class="seg-head">
           <h2>새 일정 등록</h2>
@@ -566,12 +611,6 @@
               <input type="text" id="asTitle" placeholder="예) 진성관 신년 한마음 대회" autocomplete="off" maxlength="80">
             </label>
             <label class="field">
-              <span>일자 <em>필수</em></span>
-              <input type="date" id="asDate">
-            </label>
-          </div>
-          <div class="field-row">
-            <label class="field">
               <span>구분</span>
               <select id="asType">
                 <option value="contest">대회</option>
@@ -581,21 +620,32 @@
                 <option value="closed">휴관</option>
               </select>
             </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>시작일 <em>필수</em></span>
+              <input type="date" id="asDate">
+            </label>
+            <label class="field">
+              <span>종료일 <em>선택 — 비우면 하루 일정</em></span>
+              <input type="date" id="asEndDate">
+            </label>
+          </div>
+          <p class="field-hint">방학·대회처럼 여러 날 이어지는 일정은 종료일을 넣어 주세요. 시작일과 같은 날이면 하루 일정으로 등록됩니다.</p>
+          <div class="field-row">
             <label class="field">
               <span>참가비 <em>원 · 0 이면 무료</em></span>
               <input type="text" id="asFee" inputmode="numeric" placeholder="예) 30000" maxlength="9" autocomplete="off">
             </label>
-          </div>
-          <div class="field-row">
             <label class="field">
               <span>시간 <em>선택</em></span>
               <input type="text" id="asTime" placeholder="예) 09:00 – 15:00" autocomplete="off" maxlength="40">
             </label>
-            <label class="field">
-              <span>장소 <em>선택</em></span>
-              <input type="text" id="asPlace" placeholder="예) 광주 체육고등학교" autocomplete="off" maxlength="60">
-            </label>
           </div>
+          <label class="field">
+            <span>장소 <em>선택</em></span>
+            <input type="text" id="asPlace" placeholder="예) 광주 체육고등학교" autocomplete="off" maxlength="60">
+          </label>
           <label class="field">
             <span>안내 내용 <em>선택</em></span>
             <textarea id="asDesc" rows="2" placeholder="예) 신청 마감 1월 12일 · 참가비는 당일 접수"></textarea>
@@ -968,6 +1018,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="js/config.js"></script>
-<script src="js/app.js?v=20261229a"></script>
+<script src="js/app.js?v=20261229b"></script>
 </body>
 </html>

@@ -1022,7 +1022,7 @@
   function findNextExam() {
     var todayIso = isoDate(todayDate());
     var found = (EVENTS || []).filter(function (ev) {
-      if (!ev || !ev.date || ev.date < todayIso) return false;
+      if (!ev || !ev.date || evEnd(ev) < todayIso) return false;
       if (ev.type === 'exam') return true;
       return /승급|승단|심사/.test(ev.title || '');
     }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
@@ -1057,8 +1057,9 @@
         '<p class="exam-meta">새 심사 일정이 등록되면 여기에 바로 표시됩니다.</p>';
       return;
     }
-    var d = parseISO(ev.date);
-    var dateLabel = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')';
+    var dateLabel = evIsRange(ev)
+      ? evLongRangeText(ev)
+      : (function () { var d = parseISO(ev.date); return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')'; })();
     box.className = 'card exam-card';
     box.setAttribute('role', 'button');
     box.setAttribute('tabindex', '0');
@@ -1066,7 +1067,7 @@
     box.innerHTML =
       '<div class="exam-head">' +
         '<span class="exam-eyebrow">다음 승단·승급 심사</span>' +
-        '<span class="exam-dday">' + dday(ev.date) + '</span>' +
+        '<span class="exam-dday">' + esc(evDday(ev)) + '</span>' +
       '</div>' +
       '<h3 class="exam-title">' + esc(ev.title) + '</h3>' +
       '<p class="exam-meta">' + dateLabel + (ev.time ? ' · ' + esc(ev.time) : '') + (ev.place ? ' · ' + esc(ev.place) : '') + '</p>' +
@@ -1819,15 +1820,58 @@
   }
 
   /* =============== 일정안내 =============== */
+  /* 기간 일정: 시작일(ev.date) ~ 종료일(ev.endDate). 종료일이 없으면 하루 일정. */
+  function evEnd(ev) { return (ev && ev.endDate && ev.endDate > ev.date) ? ev.endDate : (ev ? ev.date : ''); }
+  function evIsRange(ev) { return !!(ev && ev.endDate && ev.endDate > ev.date); }
+  function evCovers(ev, iso) { return !!ev && !!ev.date && ev.date <= iso && iso <= evEnd(ev); }
+  function evTodayIso() { return isoDate(todayDate()); }
+  function evUpcoming(ev, todayIso) { return !!ev && !!ev.date && evEnd(ev) >= (todayIso || evTodayIso()); }
+  function evRangeText(ev, withYear) {
+    if (!ev || !ev.date) return '';
+    if (!evIsRange(ev)) return dateDot(ev.date);
+    var a = parseISO(ev.date), b = parseISO(evEnd(ev));
+    var yr = !!withYear;
+    function part(d) {
+      return (yr ? d.getFullYear() + '.' : '') + (yr ? pad(d.getMonth() + 1) : (d.getMonth() + 1)) + '.' + pad(d.getDate()) + '(' + WEEK[d.getDay()] + ')';
+    }
+    return part(a) + ' ~ ' + part(b);
+  }
+  function evLongRangeText(ev) {
+    if (!ev || !ev.date) return '';
+    if (!evIsRange(ev)) {
+      var d0 = parseISO(ev.date);
+      return d0.getFullYear() + '.' + pad(d0.getMonth() + 1) + '.' + pad(d0.getDate()) + ' (' + WEEK[d0.getDay()] + ')';
+    }
+    var a = parseISO(ev.date), b = parseISO(evEnd(ev));
+    return a.getFullYear() + '.' + pad(a.getMonth() + 1) + '.' + pad(a.getDate()) + ' (' + WEEK[a.getDay()] + ') ~ ' +
+      b.getFullYear() + '.' + pad(b.getMonth() + 1) + '.' + pad(b.getDate()) + ' (' + WEEK[b.getDay()] + ')';
+  }
+  function evDday(ev) {
+    if (!ev || !ev.date) return '';
+    var todayIso = evTodayIso();
+    if (todayIso < ev.date) return 'D-' + Math.round((parseISO(ev.date) - todayDate()) / 86400000);
+    if (todayIso > evEnd(ev)) return '종료';
+    if (evIsRange(ev)) return '진행 중';
+    return '오늘';
+  }
   function eventMonths() {
     var arr = [];
     EVENTS.forEach(function (ev) {
-      var k = ev.date.slice(0, 7);
-      if (arr.indexOf(k) < 0) arr.push(k);
+      if (!ev || !ev.date) return;
+      var start = ev.date.slice(0, 7), end = evEnd(ev).slice(0, 7);
+      var y = Number(start.slice(0, 4)), m = Number(start.slice(5, 7));
+      var ey = Number(end.slice(0, 4)), em = Number(end.slice(5, 7));
+      var guard = 0;
+      while ((y < ey || (y === ey && m <= em)) && guard < 240) {
+        var k = y + '-' + pad(m);
+        if (arr.indexOf(k) < 0) arr.push(k);
+        m++; if (m > 12) { m = 1; y++; }
+        guard++;
+      }
     });
     return arr.sort();
   }
-  function eventsOn(iso) { return EVENTS.filter(function (ev) { return ev.date === iso; }); }
+  function eventsOn(iso) { return EVENTS.filter(function (ev) { return evCovers(ev, iso); }); }
   function dday(iso) {
     var t = todayDate(), e = parseISO(iso);
     var diff = Math.round((e - t) / 86400000);
@@ -1879,9 +1923,11 @@
 
     // 선택 날짜 기본값: 이번 달 일정 첫 날 / 오늘
     if (!ui.schedSelected || ui.schedSelected.slice(0, 7) !== ui.schedMonth) {
-      var monthEvents = EVENTS.filter(function (ev) { return ev.date.slice(0, 7) === ui.schedMonth; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var monthEvents = EVENTS.filter(function (ev) {
+        return ev && ev.date && ev.date.slice(0, 7) <= ui.schedMonth && ui.schedMonth <= evEnd(ev).slice(0, 7);
+      }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var todayIso = isoDate(now);
-      ui.schedSelected = monthEvents.some(function (ev) { return ev.date === todayIso; }) ? todayIso : (monthEvents[0] ? monthEvents[0].date : todayIso);
+      ui.schedSelected = monthEvents.some(function (ev) { return evCovers(ev, todayIso); }) ? todayIso : (monthEvents[0] ? monthEvents[0].date : todayIso);
       // 선택 하이라이트만 갱신
       $all('.cal-cell[data-iso]', cal).forEach(function (b) {
         b.classList.toggle('selected', b.getAttribute('data-iso') === ui.schedSelected);
@@ -1902,10 +1948,14 @@
 
   function eventCardHTML(ev, showDate) {
     var d = parseISO(ev.date);
-    return '<article class="event-card" data-ev-id="' + esc(ev.id || '') + '">' +
+    var range = evIsRange(ev);
+    var dd = evDday(ev);
+    return '<article class="event-card' + (range ? ' is-range' : '') + '" data-ev-id="' + esc(ev.id || '') + '">' +
       '<div class="ev-date ' + ev.type + '"><strong>' + d.getDate() + '</strong><small>' + (d.getMonth() + 1) + '월 ' + WEEK[d.getDay()] + '</small></div>' +
       '<div class="ev-body">' +
-        '<div class="ev-chips"><span class="ev-chip ' + ev.type + '">' + EV_TYPE_LABEL[ev.type] + '</span><span class="ev-chip dday">' + dday(ev.date) + '</span>' +
+        '<div class="ev-chips"><span class="ev-chip ' + ev.type + '">' + EV_TYPE_LABEL[ev.type] + '</span>' +
+          (range ? '<span class="ev-chip period">' + esc(evRangeText(ev)) + '</span>' : '') +
+          '<span class="ev-chip dday' + (dd === '진행 중' ? ' is-live' : '') + '">' + esc(dd) + '</span>' +
           (ev.entryFee > 0 ? '<span class="ev-chip fee">참가비 ' + esc(fmtFee(ev.entryFee)) + '</span>' : '') +
           (ev.lunchOption ? '<span class="ev-chip lunch">🍱 도시락 신청</span>' : '') +
         '</div>' +
@@ -2024,8 +2074,9 @@
 
   /* =============== 공지사항 =============== */
   function noticeItemHTML(n, i) {
-    return '<div class="notice-item" data-id="' + n.id + '">' +
+    return '<div class="notice-item' + (n.pinned ? ' is-pinned' : '') + '" data-id="' + n.id + '">' +
       '<button type="button" class="notice-q" aria-expanded="false">' +
+        (n.pinned ? '<span class="n-pin" aria-label="상단 고정">📌</span>' : '') +
         '<span class="n-tag ' + n.tag + '">' + n.tag + '</span>' +
         '<strong>' + esc(n.title) + '</strong>' +
         '<time>' + n.date.slice(5).replace('-', '.') + '</time>' +
@@ -3495,14 +3546,15 @@
     }).join('');
 
     var todayIso = kstTodayIso();
-    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.date >= todayIso; })
+    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.date && evUpcoming(ev, todayIso); })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; }).slice(0, 2);
     var nts = (NOTICES || []).slice(0, 2);
     var sn = [];
     evs.forEach(function (ev) {
-      sn.push('<div class="dash-sn-item"><span class="dsn-date">' + esc(dateDot(ev.date)) + '</span>' +
+      var dd = evDday(ev);
+      sn.push('<div class="dash-sn-item"><span class="dsn-date' + (evIsRange(ev) ? ' is-range' : '') + '">' + esc(evRangeText(ev)) + '</span>' +
         '<span class="dsn-chip">' + esc(EV_TYPE_LABEL[ev.type] || '일정') + '</span>' +
-        '<strong>' + esc(ev.title) + '</strong><em class="dsn-dday">' + esc(dday(ev.date)) + '</em></div>');
+        '<strong>' + esc(ev.title) + '</strong><em class="dsn-dday' + (dd === '진행 중' ? ' is-live' : '') + '">' + esc(dd) + '</em></div>');
     });
     nts.forEach(function (n) {
       sn.push('<div class="dash-sn-item"><span class="dsn-date">' + esc(n.date || '공지') + '</span>' +
@@ -3525,7 +3577,7 @@
           '</div>' +
           '<div class="dash-quick">' +
             '<button type="button" class="dash-quick-btn" data-dash-focus="uploadForm"><span>📸</span><b>수련앨범 올리기</b></button>' +
-            '<button type="button" class="dash-quick-btn" data-dash-focus="addSchedForm"><span>📢</span><b>공지·일정 등록</b></button>' +
+            '<button type="button" class="dash-quick-btn" data-dash-focus="addNoticeForm"><span>📢</span><b>공지·일정 등록</b></button>' +
             '<button type="button" class="dash-quick-btn' + (running ? ' is-on' : '') + '" id="dashShuttleStart"><span>🚌</span><b>' + (running ? '차량 운행 종료' : '차량 운행 시작') + '</b></button>' +
           '</div>' +
         '</section>' +
@@ -3615,6 +3667,7 @@
     renderAttendSection(list);
     renderRosterSection(list, inactiveList);
     renderAdminJoinReqs();
+    renderAdminNoticeManage();
     loadInstructorShuttle();
     if (ui.tab === 'admin' && ui.adminSec === 'dash') renderDirectorDashboard();
   }
@@ -5275,6 +5328,71 @@
   }
 
   /* ----- 관장님 모드: 새 일정 등록 · 일정별 참가 신청 현황 ----- */
+  /* ----- 관장님 모드: 새 공지사항 등록 · 등록된 공지 관리 ----- */
+  function handleAddNoticeSubmit(e) {
+    e.preventDefault();
+    var msgEl = $('#addNoticeMsg');
+    function fail(msg) { if (msgEl) { msgEl.textContent = msg; msgEl.hidden = false; } showToast(msg); }
+    if (msgEl) msgEl.hidden = true;
+    var title = ($('#anTitle').value || '').trim();
+    var bodyText = ($('#anBody').value || '').trim();
+    var tag = $('#anTag') ? $('#anTag').value : '안내';
+    var date = ($('#anDate').value || '').trim();
+    var pinned = $('#anPinned') ? $('#anPinned').checked : false;
+    if (!title) { fail('공지 제목을 입력해 주세요'); $('#anTitle').focus(); return; }
+    if (!bodyText) { fail('공지 내용을 입력해 주세요'); $('#anBody').focus(); return; }
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('공지 날짜를 다시 선택해 주세요'); $('#anDate').focus(); return; }
+    if (bodyText.length > 4000) { fail('공지 내용은 4,000자 이하로 입력해 주세요'); $('#anBody').focus(); return; }
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 관장님 모드에서 등록할 수 있습니다'); return; }
+    var btn = e.target.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    rpcCall('instructor_create_notice', {
+      p_pin: ADMIN.pin, p_title: title, p_description: bodyText, p_tag: tag,
+      p_notice_date: date || null, p_pinned: pinned
+    }).then(function (row) {
+      showToast('공지사항 등록 완료 · ' + row.title);
+      e.target.reset();
+      return loadNoticesFromDB();
+    }).catch(function (err) {
+      fail('공지사항 등록 실패: ' + ((err && err.message) || err));
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  function renderAdminNoticeManage() {
+    var box = $('#adminNoticeList');
+    if (!box) return;
+    var cnt = $('#adminNoticeCount');
+    if (cnt) cnt.textContent = NOTICES.length ? NOTICES.length + '건' : '';
+    if (!NOTICES.length) { box.innerHTML = '<div class="log-empty">등록된 공지사항이 없습니다. 위에서 첫 공지를 등록해 보세요.</div>'; return; }
+    box.innerHTML = NOTICES.map(function (n) {
+      return '<div class="anm-row" data-nid="' + esc(n.nid) + '">' +
+        '<span class="n-tag ' + esc(n.tag) + '">' + esc(n.tag) + '</span>' +
+        (n.pinned ? '<span class="n-pin" aria-label="상단 고정">📌</span>' : '') +
+        '<strong>' + esc(n.title) + '</strong>' +
+        '<time>' + esc(n.date ? n.date.slice(5).replace('-', '.') : '') + '</time>' +
+        '<button type="button" class="anm-del" data-notice-del="' + esc(n.nid) + '" aria-label="' + esc(n.title) + ' 삭제">삭제</button>' +
+      '</div>';
+    }).join('');
+    $all('[data-notice-del]', box).forEach(function (b) {
+      b.addEventListener('click', function () { deleteNotice(b.getAttribute('data-notice-del'), b); });
+    });
+  }
+
+  function deleteNotice(nid, btn) {
+    if (!sb || !ADMIN.unlocked || !ADMIN.pin) return;
+    var n = NOTICES.filter(function (x) { return String(x.nid) === String(nid); })[0];
+    var msg = '공지사항 "' + (n ? n.title : '') + '"을(를) 삭제할까요?';
+    if (typeof window.confirm === 'function' && !window.confirm(msg)) return;
+    if (btn) btn.disabled = true;
+    rpcCall('instructor_delete_notice', { p_pin: ADMIN.pin, p_id: Number(nid) }).then(function () {
+      showToast('공지사항을 삭제했습니다');
+      return loadNoticesFromDB();
+    }).catch(function (err) {
+      if (btn) btn.disabled = false;
+      showToast('삭제하지 못했습니다: ' + ((err && err.message) || err));
+    });
+  }
+
   function syncAddSchedTypeUI() {
     var type = $('#asType');
     if (!type) return;
@@ -5284,6 +5402,17 @@
     if (lu) { if (closed || (aa && !aa.checked)) lu.checked = false; lu.disabled = closed || !!(aa && !aa.checked); }
   }
 
+  /* 시작일을 바꾸면 종료일의 최소값(min)을 시작일로 맞춘다. (종료일 값 자체는 건드리지 않고 제출 시 검사) */
+  function syncAddSchedDates() {
+    var s = $('#asDate'), e = $('#asEndDate');
+    if (!s || !e) return;
+    if (s.value) {
+      e.min = s.value;
+    } else {
+      e.removeAttribute('min');
+    }
+  }
+
   function handleAddSchedSubmit(e) {
     e.preventDefault();
     var msgEl = $('#addSchedMsg');
@@ -5291,11 +5420,14 @@
     if (msgEl) msgEl.hidden = true;
     var title = ($('#asTitle').value || '').trim();
     var date = ($('#asDate').value || '').trim();
+    var endDate = ($('#asEndDate') ? ($('#asEndDate').value || '').trim() : '');
     var type = $('#asType').value;
     var feeRaw = ($('#asFee').value || '').replace(/[^0-9]/g, '');
     var fee = feeRaw ? parseInt(feeRaw, 10) : 0;
     if (!title) { fail('대회명(일정명)을 입력해 주세요'); $('#asTitle').focus(); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('일정 날짜를 선택해 주세요'); $('#asDate').focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { fail('시작일을 선택해 주세요'); $('#asDate').focus(); return; }
+    if (endDate && !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) { fail('종료일을 다시 선택해 주세요'); $('#asEndDate').focus(); return; }
+    if (endDate && endDate < date) { fail('종료일은 시작일보다 빠를 수 없습니다'); $('#asEndDate').focus(); return; }
     if (fee > 10000000) { fail('참가비는 1,000만원 이하로 입력해 주세요'); $('#asFee').focus(); return; }
     if (!sb || !ADMIN.unlocked || !ADMIN.pin) { fail('서버 연결 후 관장님 모드에서 등록할 수 있습니다'); return; }
     var allowApply = $('#asAllowApply').checked && type !== 'closed';
@@ -5307,12 +5439,14 @@
       p_time_text: ($('#asTime').value || '').trim(),
       p_place: ($('#asPlace').value || '').trim(),
       p_description: ($('#asDesc').value || '').trim(),
-      p_allow_apply: allowApply, p_entry_fee: fee, p_lunch_option: lunchOption
+      p_allow_apply: allowApply, p_entry_fee: fee, p_lunch_option: lunchOption,
+      p_event_end_date: endDate && endDate !== date ? endDate : null
     }).then(function (row) {
       showToast('일정 등록 완료 · ' + row.title);
       e.target.reset();
       if ($('#asAllowApply')) $('#asAllowApply').checked = true;
       syncAddSchedTypeUI();
+      syncAddSchedDates();
       return loadNoticesFromDB();
     }).then(function () {
       return loadScheduleApplications();
@@ -5333,7 +5467,7 @@
     var box = $('#scheduleAppsList');
     if (!box) return;
     var todayIso = isoDate(todayDate());
-    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.id && ev.allowApply && ev.date >= todayIso; })
+    var evs = (EVENTS || []).filter(function (ev) { return ev && ev.id && ev.allowApply && evUpcoming(ev, todayIso); })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
     var apps = ADMIN.schedApps || [];
     var by = {};
@@ -5348,10 +5482,9 @@
       var rows = (by[ev.id] || []).slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
       var lunchCnt = rows.filter(function (r) { return r.lunch_requested; }).length;
       var feeSum = rows.length * (Number(ev.entryFee) || 0);
-      var d = parseISO(ev.date);
       var head = '<div class="sag-head">' +
         '<div class="sag-title"><strong>' + esc(ev.title) + '</strong>' +
-          '<small>' + d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate()) + ' (' + WEEK[d.getDay()] + ')' +
+          '<small>' + esc(evLongRangeText(ev)) +
           (ev.entryFee > 0 ? ' · 참가비 ' + esc(fmtFee(ev.entryFee)) : '') +
           (ev.lunchOption ? ' · 🍱 도시락' : '') + '</small></div>' +
         '<div class="sag-totals"><span>신청 <b>' + rows.length + '</b>명</span>' +
@@ -6003,12 +6136,13 @@
 
   function mapNotice(r) {
     var body = Array.isArray(r.body) ? r.body : (r.body ? [String(r.body)] : []);
-    return { id: 'n' + r.id, tag: r.tag || '안내', date: r.notice_date || '', title: r.title, body: body };
+    return { id: 'n' + r.id, nid: r.id != null ? Number(r.id) : null, tag: r.tag || '안내', date: r.notice_date || '', title: r.title, body: body, pinned: !!r.pinned };
   }
   function mapEvent(r) {
     return {
       id: r.id != null ? Number(r.id) : null,
-      date: r.event_date, type: r.event_type || 'event', title: r.title,
+      date: r.event_date, endDate: (r.event_end_date && r.event_date && r.event_end_date > r.event_date) ? r.event_end_date : null,
+      type: r.event_type || 'event', title: r.title,
       time: r.time_text || '', place: r.place || '', desc: r.description || '',
       allowApply: !!r.allow_apply, entryFee: Number(r.entry_fee) || 0, lunchOption: !!r.lunch_option
     };
@@ -6046,7 +6180,10 @@
     return sb.from('notices_schedules').select('*').eq('is_published', true).then(function (res) {
       if (res.error || !res.data) return;
       var notices = res.data.filter(function (r) { return r.kind === 'notice'; })
-        .map(mapNotice).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+        .map(mapNotice).sort(function (a, b) {
+          if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+          return a.date < b.date ? 1 : a.date > b.date ? -1 : 0;
+        });
       var events = res.data.filter(function (r) { return r.kind === 'schedule'; }).map(mapEvent)
         .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       NOTICES = notices;
@@ -6057,7 +6194,7 @@
       renderAdultExamCard();
       if (ui.tab === 'schedule') renderSchedule();
       if (ui.tab === 'notice') renderNotices();
-      if (ui.tab === 'admin' && ADMIN.unlocked) { renderScheduleApps(); if (ui.adminSec === 'dash') renderDirectorDashboard(); }
+      if (ui.tab === 'admin' && ADMIN.unlocked) { renderScheduleApps(); renderAdminNoticeManage(); if (ui.adminSec === 'dash') renderDirectorDashboard(); }
     });
   }
   function loadAlbumFromDB() {
@@ -6082,11 +6219,11 @@
     var el = document.querySelector('#homeNextSchedText');
     if (!el) return;
     var todayIso = isoDate(todayDate());
-    var next = EVENTS.filter(function (ev) { return ev && ev.date >= todayIso; })
+    var next = EVENTS.filter(function (ev) { return ev && ev.date && evUpcoming(ev, todayIso); })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
     if (!next) { el.textContent = '일정안내 보기'; return; }
     var d = parseISO(next.date);
-    el.textContent = (d.getMonth() + 1) + '.' + pad(d.getDate()) + ' ' + next.title;
+    el.textContent = (evIsRange(next) ? evRangeText(next) : (d.getMonth() + 1) + '.' + pad(d.getDate())) + ' ' + next.title;
   }
   function openTopNotice() {
     var n = NOTICES[0];
@@ -7033,10 +7170,16 @@
       if (ADDKID_GEO.query && ADDKID_GEO.query !== q) setGeoMsg($('#akShuttleGeoMsg'), '', false);
     });
     syncAkRouteUI();
+    var addNoticeForm = $('#addNoticeForm');
+    if (addNoticeForm) addNoticeForm.addEventListener('submit', handleAddNoticeSubmit);
     var addSchedForm = $('#addSchedForm');
     if (addSchedForm) addSchedForm.addEventListener('submit', handleAddSchedSubmit);
     var asType = $('#asType');
     if (asType) asType.addEventListener('change', syncAddSchedTypeUI);
+    var asDate = $('#asDate');
+    if (asDate) { asDate.addEventListener('change', syncAddSchedDates); asDate.addEventListener('input', syncAddSchedDates); }
+    var asEndDate = $('#asEndDate');
+    if (asEndDate) asEndDate.addEventListener('change', syncAddSchedDates);
     var asAllowApply = $('#asAllowApply');
     if (asAllowApply) asAllowApply.addEventListener('change', syncAddSchedTypeUI);
     var adultPushForm = $('#adultPushForm');
@@ -7158,6 +7301,7 @@
     bind();
     syncAddKidClassUI();
     syncAddSchedTypeUI();
+    syncAddSchedDates();
     renderKidSwitch();
     renderHome();
     renderUploadKidOptions();
